@@ -123,3 +123,13 @@ test('contradictory success envelope, wrong end time or incomplete journal is no
   })});
   await assert.rejects(p.run(),{code:'JOURNAL_READBACK_UNCONFIRMED'});
 });
+
+test('observed sandbox journal uses seconds from midnight and may encode numbers as strings',async()=>{
+  const strings = {id:String(entry.id),branch_id:String(entry.branch_id),master_id:String(entry.master_id),
+    patient_id:String(entry.patient_id),rec_status:'1',day:String(entry.day),timefrom:'43800',timeto:'45000',
+    details:[{service_id:'190003',detail_status:'1'}]};
+  const p=setup({fetchImpl:async(_u,i)=>i.method==='POST'?ok(success):ok([strings])});
+  assert.equal((await p.run()).status,'verified');
+  const wrong=setup({fetchImpl:async(_u,i)=>i.method==='POST'?ok(success):ok([{...strings,timeto:'45001'}])});
+  await assert.rejects(wrong.run(),{code:'JOURNAL_READBACK_UNCONFIRMED'});
+});
