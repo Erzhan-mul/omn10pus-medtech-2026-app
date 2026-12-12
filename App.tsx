@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { login, type Api, type Role } from './api';
 import Patient from './ui/Patient';
 import Doctor from './ui/Doctor';
+import { StudioBackdrop } from './ui/StudioBackdrop';
 import { palette, shape } from './ui/theme';
 import { Text, TextInput, TypographyProvider } from './ui/typography';
 
@@ -170,7 +171,7 @@ function AppScreen() {
                 <View accessible={false} style={[s.sessionStripe, session.role === 'patient' && s.patientStripe]} />
                 <View style={s.flex}>
                 <Text style={s.identity} numberOfLines={1}>
-                  {session.role === 'patient' ? 'Пациент · ' + session.name : session.name}
+                  {session.role === 'patient' ? 'Пациент · ' + session.name.replace(/\s*·\s*демо$/iu, '') : session.name}
                 </Text>
                 <Text style={s.sub}>{mode}</Text>
                 </View>
@@ -197,8 +198,7 @@ function AppScreen() {
           >
             <View style={s.content}>
               <View style={s.hero}>
-                <View style={s.orbBlue} accessible={false} />
-                <View style={s.orbPink} accessible={false} />
+                <StudioBackdrop />
                 <View style={s.brandRow}>
                   <View style={s.wordmark}>
                     <PulseMark />
@@ -206,8 +206,10 @@ function AppScreen() {
                   </View>
                   <Text style={s.label}>OMN10PUS</Text>
                 </View>
-                <Text accessibilityRole="header" style={s.heading}>Запись и приёмы</Text>
-                <Text style={s.lead}>Запишитесь на приём и проверьте, когда заметка врача станет доступна.</Text>
+                <View style={s.heroStack}>
+                  <Text accessibilityRole="header" style={s.heading}>{'Запись\nи приёмы'}</Text>
+                  <Text style={s.lead}>Расписание и заметки врача в одном месте</Text>
+                </View>
                 <DemoBadge embedded />
               </View>
               <View style={s.roleHeading}>
@@ -303,16 +305,12 @@ const s = StyleSheet.create({
   scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 28 },
   narrow: { paddingHorizontal: 14 },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center' },
-  hero: { backgroundColor: palette.surface, overflow: 'hidden', borderWidth: 1, borderColor: palette.line,
-    borderRadius: shape.card, paddingHorizontal: 19, paddingVertical: 19, marginBottom: 19 },
-  orbBlue: { position: 'absolute', right: -43, top: -73, width: 218, height: 218,
-    borderRadius: 109, backgroundColor: palette.doctorTint },
-  orbPink: { position: 'absolute', right: -64, bottom: -96, width: 188, height: 188,
-    borderRadius: 94, backgroundColor: palette.patientTint },
+  hero: { backgroundColor: '#DCE8FA', overflow: 'hidden', borderWidth: 1, borderColor: '#D6E0F2',
+    borderRadius: 27, paddingHorizontal: 17, paddingVertical: 16, minHeight: 246, marginBottom: 18 },
   brandRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  mark: { width: 36, height: 36, borderRadius: 13, backgroundColor: palette.patientTint,
-    borderColor: '#FBE0EB', borderWidth: 1 },
+  mark: { width: 36, height: 36, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.83)',
+    borderColor: '#FFFFFF', borderWidth: 1 },
   pulse: { position: 'absolute', height: 2.5, borderRadius: 2, backgroundColor: palette.brand },
   pulseLeft: { width: 7, top: 17, left: 5 },
   pulseUp: { width: 10, top: 13, left: 9, transform: [{ rotate: '-60deg' }] },
@@ -321,14 +319,15 @@ const s = StyleSheet.create({
   brand: { fontSize: 24, letterSpacing: -0.9, fontWeight: '700', color: palette.heading },
   brandAccent: { color: palette.patient },
   label: { color: palette.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.3,
-    backgroundColor: palette.surface, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
-  heading: { color: palette.heading, fontWeight: '700', fontSize: 28, lineHeight: 35, letterSpacing: -0.75, marginTop: 19 },
-  lead: { marginTop: 5, color: palette.body, fontSize: 15, lineHeight: 22, maxWidth: 336 },
+    backgroundColor: 'rgba(255,255,255,0.83)', borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
+  heroStack: { marginTop: 21, maxWidth: 176 },
+  heading: { color: palette.heading, fontWeight: '700', fontSize: 32, lineHeight: 35, letterSpacing: -1.1 },
+  lead: { marginTop: 6, color: '#293C57', fontSize: 14, fontWeight: '500', lineHeight: 20, maxWidth: 151 },
   banner: { backgroundColor: palette.warningTint, paddingVertical: 5, paddingHorizontal: 14,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: palette.warning },
   bannerText: { flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 17, color: palette.warning },
-  heroBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, marginTop: 14, borderRadius: 20 },
+  heroBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, marginTop: 13, borderRadius: 20, backgroundColor: '#FFF3DF' },
   roleHeading: { marginBottom: 11, paddingHorizontal: 2 },
   roleTitle: { color: palette.heading, fontWeight: '700', fontSize: 20, lineHeight: 26 },
   card: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 88,

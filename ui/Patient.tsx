@@ -4,6 +4,7 @@ import {
   StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import { Text } from './typography';
+import { StudioHeader } from './StudioBackdrop';
 import { PatientNav } from './PatientNav';
 import { palette as p, shape } from './theme';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
@@ -318,8 +319,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
       <ScrollView ref={scroll} style={s.page} contentContainerStyle={[s.content, width < 370 && s.narrow]}
         refreshControl={<RefreshControl refreshing={refreshing && !!data} tintColor={p.patient}
           enabled={!sending} onRefresh={() => void refresh()} />}>
-        <View style={s.spread}>
-          <Text style={s.title} accessibilityRole="header">{titles[screen]}</Text>
+        <StudioHeader role="patient" title={titles[screen]}>
           <Pressable accessibilityRole="button" accessibilityLabel="Обновить данные"
             accessibilityState={{ disabled: busy, busy: refreshing }} disabled={busy}
             testID="patient-refresh" onPress={() => void refresh()} style={({pressed}) => [s.refreshIcon, pressed && s.pressed]}>
@@ -327,7 +327,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
               <View style={s.refreshCircle} accessible={false}><View style={s.refreshArrow} /></View>
             )}
           </Pressable>
-        </View>
+        </StudioHeader>
         {notice && (
           <View accessibilityRole="alert" accessibilityLiveRegion="polite"
             style={[s.message, notice.kind === 'error' && s.failure]}>

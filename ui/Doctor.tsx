@@ -4,6 +4,7 @@ import {
   Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
 } from 'react-native';
 import { Text, TextInput } from './typography';
+import { StudioHeader } from './StudioBackdrop';
 import { visitReference, type Api, type Appointment, type Catalog } from '../api';
 import { palette as p, shape } from './theme';
 
@@ -199,10 +200,9 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
       keyExtractor={v => String(v.id)} refreshing={loading} onRefresh={refresh}
       ListHeaderComponent={
         <View style={s.section}>
-          <View style={s.row}>
-            <Text style={[s.title, s.shrink]} accessibilityRole="header">Приёмы</Text>
+          <StudioHeader role="doctor" title="Приёмы">
             <Action title="Обновить" secondary disabled={loading} onPress={refresh} testID="doctor-refresh" />
-          </View>
+          </StudioHeader>
           {failed ? <Text accessibilityRole="alert" style={s.error}>{failed} Обновите расписание.</Text> : null}
           {!!catalog.clinics.length && <>
             <View style={s.calendar}>
