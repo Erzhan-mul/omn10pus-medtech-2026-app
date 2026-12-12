@@ -6,6 +6,14 @@ import { isAbsolute, join } from 'node:path';
 
 const BASE = 'https://api.my-doc.kz/api/';
 const isId = x => Number.isSafeInteger(x) && x > 0;
+const integerField = x => {
+  const v=typeof x==='string' && /^\d{1,16}$/.test(x) ? Number(x) : x;
+  return Number.isSafeInteger(v) ? v : null;
+};
+const journalTimeMatches = (v, epoch, dateStart) => {
+  const value = integerField(v);
+  return value === epoch || value === epoch-dateStart;
+};
 const FIELDS = ['branchId','masterId','serviceIds','date','time','countryId','sourceId','syntheticPatientId','expectedDurationSeconds'];
 const validDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
   !Number.isNaN(Date.parse(s+'T00:00:00Z')) && new Date(s+'T00:00:00Z').toISOString().slice(0,10) === s;
@@ -109,30 +117,33 @@ export function createMyDocBookingProof({ permit, fetchImpl, pace, claims, readA
       });
       if (receipt?.IsSuccess === false) fail('MYDOC_BOOKING_REJECTED');
       const r = receipt?.Data;
-      if (receipt?.IsSuccess !== true || !isId(r?.id) || r.day !== f.date || r.time_from !== f.time ||
-          r.master_id !== f.masterId || r.patient_id !== f.syntheticPatientId || r.is_new_patient !== false ||
-          r.duration !== f.expectedDurationSeconds || r.time_to !== endClock || receipt.Error != null) {
+      if (receipt?.IsSuccess !== true || !isId(integerField(r?.id)) || r.day !== f.date || r.time_from !== f.time ||
+          integerField(r.master_id) !== f.masterId || integerField(r.patient_id) !== f.syntheticPatientId ||
+          !(r.is_new_patient === false || integerField(r.is_new_patient) === 0) ||
+          integerField(r.duration) !== f.expectedDurationSeconds || r.time_to !== endClock || receipt.Error != null) {
         fail('BOOKING_OUTCOME_UNCONFIRMED');
       }
       // Fully scoped readback; never request the entire journal. Discard any
       // unexpected records instead of searching through a broad response.
-      const query = new URLSearchParams({
-        id:String(r.id), patient_id:String(f.syntheticPatientId), branch_id:String(f.branchId),
+      const bookingId = integerField(r.id);
+    const query = new URLSearchParams({
+        id:String(bookingId), patient_id:String(f.syntheticPatientId), branch_id:String(f.branchId),
         master_id:String(f.masterId), day:f.date, rec_status:'1',
       });
       const journal = await request(BASE+'journal?'+query, {method:'GET',headers:{Accept:'application/json'}});
       const rows = journal?.Data;
       const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
       if (journal?.IsSuccess !== true || journal.Error != null ||
-          (journal.Pagination != null && (journal.Pagination.HasMore !== false || journal.Pagination.TotalCount !== 1)) ||
-          !row || row.id !== r.id || row.patient_id !== f.syntheticPatientId ||
-          row.branch_id !== f.branchId || row.master_id !== f.masterId || row.rec_status !== 1 ||
-          row.day !== daySeconds || row.timefrom !== startSeconds || row.timeto !== endSeconds ||
-          !sameServices(Array.isArray(row.details) ? row.details.filter(d=>d?.detail_status===1).map(d=>d.service_id) : null)) {
+          (journal.Pagination != null && (journal.Pagination.HasMore !== false || integerField(journal.Pagination.TotalCount) !== 1)) ||
+          !row || integerField(row.id) !== bookingId || integerField(row.patient_id) !== f.syntheticPatientId ||
+          integerField(row.branch_id) !== f.branchId || integerField(row.master_id) !== f.masterId || integerField(row.rec_status) !== 1 ||
+          integerField(row.day) !== daySeconds || !journalTimeMatches(row.timefrom,startSeconds,daySeconds) ||
+          !journalTimeMatches(row.timeto,endSeconds,daySeconds) ||
+          !sameServices(Array.isArray(row.details) ? row.details.filter(d=>integerField(d?.detail_status)===1).map(d=>integerField(d.service_id)) : null)) {
         fail('JOURNAL_READBACK_UNCONFIRMED');
       }
       // No patient number, token, notes or original response in any returned value or error.
-      return Object.freeze({status:'verified', bookingId:r.id, date:f.date, time:f.time});
+      return Object.freeze({status:'verified', bookingId, date:f.date, time:f.time});
     },
   });
 }
