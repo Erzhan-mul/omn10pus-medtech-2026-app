@@ -67,12 +67,16 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
   return (
     <View style={s.path} accessible accessibilityLabel={'Путь визита: ' + steps.map(x => x.label).join('. ')}>
       <Text style={s.pathTitle}>Путь визита</Text>
-      {steps.map(step => (
+      {steps.map((step, index) => (
         <View key={step.label} style={s.step}>
-          <View style={[s.marker, step.done && s.done]}>
-            {step.done && <Text style={s.check}>✓</Text>}
+          <View style={s.track} accessible={false}>
+            {index < steps.length - 1 && <View style={s.connector} />}
+            <View style={[s.marker, index === 1 && s.clock, step.done && s.done]}>
+              {step.done && <Text style={s.check}>✓</Text>}
+              {index === 1 && <View style={s.pin} />}
+            </View>
           </View>
-          <Text style={[s.stage, step.done && s.activeText]}>{step.label}</Text>
+          <Text style={[s.stage, index === 1 && s.timing, step.done && s.activeText]}>{step.label}</Text>
         </View>
       ))}
     </View>
@@ -81,24 +85,42 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
 
 function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; period: Period }) {
   const note = publishedNote(item);
+  const reference = visitReference(item.id);
+  const [expanded, setExpanded] = useState(true);
+  const noteTitle = period === 'upcoming' ? 'Заметка к предстоящему приёму'
+    : period === 'past' ? 'Заметка из истории' : 'Заметка врача';
   return (
     <View style={s.card} testID={'patient-visit-' + item.id}>
       <View style={[s.spread, s.visitHeader]}>
-        <Text style={s.date}>{item.slotLabel}</Text>
-        <Text style={s.id} selectable>№ {visitReference(item.id)}</Text>
+        <Text style={s.date}>{period === 'undated' ? 'Время не уточнено' : item.slotLabel}</Text>
+        <Text style={s.id} selectable accessibilityLabel={'Запись номер ' + reference + ', филиал ' + site.name}>
+          № {reference}
+        </Text>
       </View>
       <View style={s.detail}>
         <Text style={s.strong}>{item.serviceName}</Text>
         <Text style={s.body}>{item.doctorName}</Text>
-        <Text style={s.caption}>{site.name} · {site.address}</Text>
+        <Text style={s.caption}><Text style={s.branch}>{site.name}</Text> · {site.address}</Text>
       </View>
       <Path period={period} ready={!!note} />
-      {note && (
+      {note ? (
         <View style={s.published}>
-          <Text style={s.resultTitle}>Заметка врача</Text>
-          <Text style={s.result} selectable>{note}</Text>
+          <Pressable testID={'patient-toggle-note-' + item.id} accessibilityRole="button"
+            accessibilityLabel={noteTitle + ', запись ' + reference + (expanded ? '. Скрыть' : '. Открыть')}
+            aria-expanded={expanded} onPress={() => setExpanded(value => !value)}
+            style={({ pressed }) => [s.noteToggle, pressed && s.pressed]}>
+            <Text style={s.resultTitle}>{noteTitle}</Text>
+            <Text style={s.link}>{expanded ? 'Скрыть' : 'Открыть'}</Text>
+          </Pressable>
+          {expanded && <Text style={s.result} selectable>{note}</Text>}
           <Text style={s.disclosure}>Демо-протокол · не отправлен в МИС</Text>
         </View>
+      ) : (
+        <Text style={s.next}>
+          {period === 'upcoming' ? 'Сверьте время и адрес филиала. Заметка появится здесь после публикации.'
+            : period === 'past' ? 'Нажмите «Обновить», чтобы проверить, появилась ли заметка.'
+              : 'При уточнении времени назовите номер записи и филиал.'}
+        </Text>
       )}
     </View>
   );
@@ -524,17 +546,28 @@ const s = StyleSheet.create({
   caption: { color: muted, fontSize: 14, lineHeight: 20 },
   id: { color: '#22535B', fontSize: 13, fontWeight: '600', flexShrink: 1, backgroundColor: '#EAF3F3',
     borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, overflow: 'hidden', fontVariant: ['tabular-nums'] },
-  published: { backgroundColor: '#E6F7F2', padding: 14, borderRadius: 14, gap: 8, marginTop: 4,
+  branch: { color: deep, fontWeight: '600' },
+  published: { backgroundColor: '#E6F7F2', paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12,
+    borderRadius: 14, gap: 8, marginTop: 4,
     borderWidth: 1, borderColor: '#C0E7DE' },
-  path: { marginTop: 6, gap: 7 },
-  pathTitle: { color: ink, fontWeight: '700', fontSize: 14 },
-  step: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  path: { marginTop: 6 },
+  pathTitle: { color: ink, fontWeight: '700', fontSize: 15, marginBottom: 8 },
+  step: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
+  track: { width: 16 },
+  connector: { position: 'absolute', left: 7, width: 2, top: 15, bottom: -3, backgroundColor: '#BDDAD5' },
   marker: { marginTop: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1.5,
-    borderColor: '#7D9599', alignItems: 'center', justifyContent: 'center' },
+    backgroundColor: '#FFF', borderColor: '#668489', alignItems: 'center', justifyContent: 'center' },
+  clock: { borderColor: deep },
+  pin: { width: 6, height: 6, borderRadius: 3, backgroundColor: deep },
   done: { backgroundColor: teal, borderColor: teal },
   check: { color: '#FFF', fontSize: 11, lineHeight: 13, fontWeight: '700' },
-  stage: { flex: 1, color: muted, fontSize: 14, lineHeight: 20 },
-  resultTitle: { color: '#075B53', fontWeight: '700', fontSize: 16 },
+  stage: { flex: 1, color: muted, fontSize: 14, lineHeight: 20, paddingBottom: 6 },
+  timing: { color: deep, fontWeight: '600' },
+  next: { color: muted, fontSize: 14, lineHeight: 20, borderTopWidth: 1, borderTopColor: line, paddingTop: 10 },
+  noteToggle: { minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+    justifyContent: 'space-between', paddingVertical: 6, gap: 8 },
+  resultTitle: { color: '#075B53', fontWeight: '700', fontSize: 16, lineHeight: 22,
+    flexGrow: 1, flexBasis: 136, flexShrink: 1 },
   result: { color: ink, fontSize: 16, lineHeight: 23 },
   disclosure: { color: '#3A5F60', fontSize: 13, lineHeight: 19, borderTopWidth: 1,
     borderTopColor: '#B6DAD3', paddingTop: 8 },

@@ -8,8 +8,28 @@ import { visitReference, type Api, type Appointment, type Catalog } from '../api
 const ink = '#102B35', teal = '#087D73', muted = '#48656B', stroke = '#DCE9E8';
 const canvas = '#F2F7F7', deep = '#0D353B', darkTeal = '#056359';
 const labels = { booked: 'Запись', draft: 'Черновик', published: 'Опубликовано' } as const;
-const example = 'Учебный пример. Вопросы по расписанию уточнены.';
+const example = { summary: 'Уточнили время и филиал.', next: 'Проверить номер визита в разделе «Мои приёмы».' };
 const limit = 2000;
+
+// Use a readable note so the existing API and older clients need no migration.
+// The optional last line is a single-line field; keep legacy free text intact.
+const summaryLabel = 'Итог: ';
+const nextLabel = '\nСледующий шаг: ';
+type Protocol = { summary: string; next: string };
+function readProtocol(note = ''): Protocol {
+  const split = note.lastIndexOf(nextLabel);
+  if (note.startsWith(summaryLabel) && split > summaryLabel.length) {
+    const summary = note.slice(summaryLabel.length, split);
+    const next = note.slice(split + nextLabel.length);
+    if (summary.trim() && next.trim() && !/[\r\n]/.test(next) &&
+        formatProtocol({ summary, next }) === note) return { summary, next };
+  }
+  return { summary: note, next: '' };
+}
+
+function formatProtocol({ summary, next }: Protocol): string {
+  return next.trim() ? summaryLabel + summary.trim() + nextLabel + next.trim() : summary.trim();
+}
 
 function Status({ visit }: { visit: Appointment }) {
   const done = visit.status === 'published', draft = visit.status === 'draft';
@@ -195,7 +215,11 @@ type EditorProps = DoctorProps & { visit: Appointment; history: Appointment[]; b
 
 function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: EditorProps) {
   const [showHistory, setShowHistory] = useState(false);
-  const [note, setNote] = useState(visit.note ?? '');
+  const [protocol, setProtocol] = useState(() => readProtocol(visit.note));
+  const note = formatProtocol(protocol);
+  const invalid = note.length > limit ? 'Сократите текст: превышен общий лимит в 2 000 знаков.'
+    : /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note) ? 'Удалите из текста служебные символы.'
+    : !protocol.summary.trim() && protocol.next.trim() ? 'Сначала заполните итог визита.' : '';
   const [dialog, setDialog] = useState<'publish' | 'discard' | null>(null);
   const [saving, setSaving] = useState(false);
   const [needsCheck, setNeedsCheck] = useState(false);
@@ -203,8 +227,8 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
   const alive = useRef(true);
   const lock = useRef(false);
   const published = visit.status === 'published';
-  const dirty = note.trim() !== (visit.note ?? '').trim();
-  const ready = visit.status === 'draft' && !dirty && !!note.trim();
+  const dirty = note !== (visit.note ?? '').trim();
+  const ready = visit.status === 'draft' && !dirty && !!note && !invalid;
 
   useEffect(() => {
     alive.current = true;
@@ -231,19 +255,19 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
   }, [leave]);
 
   async function save(publish: boolean) {
-    if (lock.current || needsCheck || published || !note.trim() || (publish && (!ready || dialog !== 'publish'))) return;
+    if (lock.current || needsCheck || published || !note || invalid || (publish && (!ready || dialog !== 'publish'))) return;
     lock.current = true;
     Keyboard.dismiss();
     setDialog(null);
     setSaving(true);
     setError('');
     try {
-      const { appointment } = await api.update(visit.id, note.trim(), publish);
+      const { appointment } = await api.update(visit.id, note, publish);
       if (!alive.current) return;
-      if (appointment.id !== visit.id || appointment.status !== (publish ? 'published' : 'draft')) {
+      if (appointment.id !== visit.id || appointment.note !== note || appointment.status !== (publish ? 'published' : 'draft')) {
         throw new Error('Сервер не подтвердил изменение. Обновите список записей.');
       }
-      setNote(appointment.note ?? '');
+      setProtocol(readProtocol(appointment.note));
       onSaved(appointment);
     } catch (e) {
       if (alive.current) {
@@ -280,7 +304,7 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
           )) : <Text style={s.caption}>Нет предыдущих опубликованных протоколов в этой клинике.</Text>)}
         </View>
         <View style={s.card}>
-          <Text style={s.name}>Организационная заметка</Text>
+          <Text style={s.name}>Организационный протокол</Text>
           <Text style={s.noticeText}>Учебный шаблон · Без отправки в MyDoc</Text>
           {published ? (
             <>
@@ -289,27 +313,41 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
             </>
           ) : (
             <>
-              <Text style={s.caption}>Только учебный пример. Не вводите личные или медицинские данные.</Text>
-              <TextInput
-                testID="doctor-note" accessibilityLabel="Организационная заметка"
-                multiline maxLength={limit} textAlignVertical="top" editable={!saving && !needsCheck}
-                value={note} onChangeText={t => { setNote(t); setError(''); }}
-                placeholder="Добавьте заметку о визите" placeholderTextColor="#536F74" selectionColor={teal} style={s.field}
-              />
+              <Text style={s.caption}>Не вводите личные или медицинские данные.</Text>
+              <View style={s.group}>
+                <Text style={s.subheading}>Итог визита</Text>
+                <TextInput
+                  testID="doctor-note" accessibilityLabel="Итог визита"
+                  multiline maxLength={limit} textAlignVertical="top" editable={!saving && !needsCheck}
+                  value={protocol.summary} onChangeText={summary => { setProtocol(p => ({ ...p, summary })); setError(''); }}
+                  placeholder="Что уточнили по записи?" placeholderTextColor="#536F74" selectionColor={teal} style={s.field}
+                />
+              </View>
+              <View style={s.group}>
+                <Text style={s.subheading}>Следующий шаг <Text style={s.caption}>· необязательно</Text></Text>
+                <TextInput
+                  testID="doctor-next-step" accessibilityLabel="Следующий шаг, необязательно"
+                  maxLength={limit} editable={!saving && !needsCheck} returnKeyType="done"
+                  value={protocol.next} onChangeText={next => {
+                    setProtocol(p => ({ ...p, next: next.replace(/[\r\n]+/g, ' ') })); setError('');
+                  }}
+                  placeholder="Что сделать пациенту?" placeholderTextColor="#536F74" selectionColor={teal} style={[s.field, s.single]}
+                />
+              </View>
               <View style={s.row}>
-                {!note.trim() ? (
-                  <Action title="Вставить пример" secondary disabled={saving || needsCheck} onPress={() => setNote(example)} testID="doctor-example" />
+                {!note ? (
+                  <Action title="Вставить пример" secondary disabled={saving || needsCheck} onPress={() => setProtocol(example)} testID="doctor-example" />
                 ) : <Text style={[s.caption, s.shrink, s.stateLabel, dirty ? s.unsaved : s.saved]}>{needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</Text>}
                 <Text style={s.counter}>{note.length}/{limit}</Text>
               </View>
-              {error ? <Text style={s.error} accessibilityRole="alert">{error}</Text> : null}
+              {error || invalid ? <Text style={s.error} accessibilityRole="alert">{error || invalid}</Text> : null}
               {needsCheck ? <>
                 <Text style={s.caption}>Не повторяйте действие, пока не проверите протокол. При обновлении откроется список приёмов; местные правки не сохранятся.</Text>
                 <Action title="Обновить список приёмов" secondary onPress={recheck} testID="doctor-recheck" />
               </> : <Text style={s.caption}>{ready ? 'Пока пациент не видит черновик.' : 'Сначала сохраните черновик. Пациент его не увидит.'}</Text>}
               <Action
                 title={saving ? 'Сохраняем…' : 'Сохранить черновик'} testID="doctor-draft"
-                secondary={ready} disabled={saving || needsCheck || !dirty || !note.trim()} onPress={() => void save(false)}
+                secondary={ready} disabled={saving || needsCheck || !dirty || !note || !!invalid} onPress={() => void save(false)}
               />
               <Action title="Опубликовать" testID="doctor-publish" disabled={!ready || saving || needsCheck}
                 onPress={() => { Keyboard.dismiss(); setDialog('publish'); }} />
@@ -327,7 +365,7 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
               {dialog === 'publish' ? (
                 <>
                   <Text style={s.body}>{visit.patientName} · {visit.slotLabel} · № {visitReference(visit.id)}</Text>
-                  <View style={s.preview}><Text style={s.body}>{note.trim()}</Text></View>
+                  <View style={s.preview}><Text style={s.body}>{note}</Text></View>
                   <Text style={s.caption}>Демопациент увидит заметку. Изменить её после публикации нельзя. В MyDoc данные не попадут.</Text>
                 </>
               ) : <Text style={s.body}>Несохранённый текст будет потерян.</Text>}
@@ -411,8 +449,9 @@ const s = StyleSheet.create({
   faded: { opacity: 0.6 },
   field: {
     borderRadius: 13, borderWidth: 1, borderColor: '#86A6A5', backgroundColor: '#FBFDFD',
-    padding: 12, minHeight: 104, maxHeight: 200, color: ink, fontSize: 16, lineHeight: 23,
+    padding: 12, minHeight: 78, maxHeight: 200, color: ink, fontSize: 16, lineHeight: 23,
   },
+  single: { minHeight: 50 },
   overlay: { flex: 1, backgroundColor: 'rgba(7,33,36,0.60)', justifyContent: 'center', alignItems: 'center', padding: 16 },
   dialog: { maxHeight: '92%', width: '100%', maxWidth: 480, backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, gap: 12 },
   modalBody: { flexGrow: 0, flexShrink: 1 },
