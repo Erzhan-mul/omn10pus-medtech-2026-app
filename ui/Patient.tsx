@@ -3,7 +3,7 @@ import {
   ActivityIndicator, AppState, BackHandler, Pressable, RefreshControl, ScrollView,
   StyleSheet, Text, View,
 } from 'react-native';
-import { visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
+import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
 
 type Screen = 'schedule' | 'visits' | 'review';
 type Notice = { kind: 'ok' | 'error'; text: string };
@@ -180,7 +180,7 @@ export default function Patient({ api }: { api: Api }) {
         throw new Error('unexpected booking response');
       }
       setVisits(prev => [appointment, ...prev.filter(v => v.id !== appointment.id)]);
-      result = { kind: 'ok', text: 'Вы записаны: ' + appointment.slotLabel + '. Номер ' + visitReference(appointment.id) + '.' };
+      result = { kind: 'ok', text: demoBookingReceipt(api.demoMode, appointment) };
     } catch (error) {
       if (n !== request.current) return;
       // A lost response is ambiguous: reconcile by reading, never replay the POST.

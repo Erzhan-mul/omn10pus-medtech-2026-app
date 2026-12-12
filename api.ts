@@ -33,6 +33,7 @@ export type Appointment = {
   note?: string;
 };
 export type Api = {
+  readonly demoMode: 'offline' | 'shared';
   catalog(): Promise<Catalog>;
   appointments(): Promise<{ appointments: Appointment[] }>;
   book(slotId: string): Promise<{ appointment: Appointment }>;
@@ -44,6 +45,12 @@ export function visitReference(id: string): string {
   if (id === 'history-north') return 'ДЕМО-001';
   const local = /^local-.+-\d{4}(\d{4})-(\d{4})$/.exec(id);
   return local ? local[1] + local[2] : id.slice(0, 8).toUpperCase();
+}
+
+export function demoBookingReceipt(mode: Api['demoMode'], visit: Appointment): string {
+  const where = mode === 'offline' ? 'только на этом устройстве' : 'на общем демостенде';
+  return 'Учебная запись № ' + visitReference(visit.id) + ' · ' + visit.slotLabel +
+    '\nСохранена ' + where + '. В МИС MyDoc не отправлена.';
 }
 
 type Session = { api: Api; name: string };
@@ -185,6 +192,7 @@ async function remoteSession(role: Role, base: string): Promise<Session> {
   }
   const { token, name } = data;
   const api: Api = {
+    demoMode: 'shared',
     async catalog() {
       return checkedCatalog(await request<Catalog>(base, '/catalog', 'GET', token), role);
     },
@@ -290,6 +298,7 @@ function localSession(role: Role): Session {
     });
   }
   const api: Api = {
+    demoMode: 'offline',
     async catalog() {
       return checkedCatalog({
         clinics: sites.map(c => ({ ...c })),
