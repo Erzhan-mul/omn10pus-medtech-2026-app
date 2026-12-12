@@ -4,6 +4,10 @@ import {
   StyleSheet, Text, View,
 } from 'react-native';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
+import {
+  awaitingRead, groupVisits, matchesSelection, publishedNote, timingText, unresolvedSelections, visitsWithReceipts,
+  type Period, type Receipt, type Selection,
+} from '../visit-status';
 
 type Screen = 'schedule' | 'visits' | 'review';
 type Notice = { kind: 'ok' | 'error'; text: string };
@@ -54,29 +58,29 @@ function CalendarMark({ light = false }: { light?: boolean }) {
   );
 }
 
-function Path({ ready }: { ready: boolean }) {
+function Path({ period, ready }: { period: Period; ready: boolean }) {
+  const steps = [
+    { label: 'Учебная запись подтверждена', done: true },
+    { label: timingText[period], done: false },
+    { label: ready ? 'Заметка опубликована' : 'Опубликованных заметок пока нет', done: ready },
+  ];
   return (
-    <View style={s.path} accessible accessibilityLabel={ready
-      ? 'Путь визита: запись, приём и заключение готовы'
-      : 'Путь визита: запись подтверждена, заключение пока недоступно'}>
+    <View style={s.path} accessible accessibilityLabel={'Путь визита: ' + steps.map(x => x.label).join('. ')}>
       <Text style={s.pathTitle}>Путь визита</Text>
-      <View style={s.steps}>
-        {['Запись', 'Приём', 'Заключение'].map((name, index) => {
-          const done = index === 0 || ready;
-          return (
-            <View key={name} style={[s.step, index === 2 && { flex: 1.5 }]}>
-              <View style={[s.line, done && s.done]} />
-              <Text style={[s.stage, done && s.activeText]}>{done ? '✓ ' : ''}{name}</Text>
-            </View>
-          );
-        })}
-      </View>
+      {steps.map(step => (
+        <View key={step.label} style={s.step}>
+          <View style={[s.marker, step.done && s.done]}>
+            {step.done && <Text style={s.check}>✓</Text>}
+          </View>
+          <Text style={[s.stage, step.done && s.activeText]}>{step.label}</Text>
+        </View>
+      ))}
     </View>
   );
 }
 
-function VisitCard({ item, site }: { item: Appointment; site: Clinic }) {
-  const published = item.status === 'published' && !!item.note?.trim();
+function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; period: Period }) {
+  const note = publishedNote(item);
   return (
     <View style={s.card} testID={'patient-visit-' + item.id}>
       <View style={[s.spread, s.visitHeader]}>
@@ -88,15 +92,13 @@ function VisitCard({ item, site }: { item: Appointment; site: Clinic }) {
         <Text style={s.body}>{item.doctorName}</Text>
         <Text style={s.caption}>{site.name} · {site.address}</Text>
       </View>
-      <Path ready={published} />
-      {published ? (
+      <Path period={period} ready={!!note} />
+      {note && (
         <View style={s.published}>
-          <Text style={s.resultTitle}>Заключение опубликовано</Text>
-          <Text style={s.result} selectable>{item.note}</Text>
+          <Text style={s.resultTitle}>Заметка врача</Text>
+          <Text style={s.result} selectable>{note}</Text>
           <Text style={s.disclosure}>Демо-протокол · не отправлен в МИС</Text>
         </View>
-      ) : (
-        <Text style={s.caption}>Запись подтверждена. Заключение пока недоступно.</Text>
       )}
     </View>
   );
@@ -107,7 +109,9 @@ export default function Patient({ api }: { api: Api }) {
   const request = useRef(0);
   const lock = useRef(false);
   const [data, setData] = useState<Catalog | null>(null);
-  const [visits, setVisits] = useState<Appointment[]>([]);
+  const [rows, setRows] = useState<Appointment[]>([]);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const visits = visitsWithReceipts(rows, receipts);
   const [screen, setScreen] = useState<Screen>('schedule');
   const [siteId, setSite] = useState('');
   const [serviceId, setService] = useState('');
@@ -116,11 +120,14 @@ export default function Patient({ api }: { api: Api }) {
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [stale, setStale] = useState(false);
+  const [asOf, setAsOf] = useState(Date.now);
+  const [unresolved, setUnresolved] = useState<Selection[]>([]);
 
   const top = () => scroll.current?.scrollTo({ y: 0, animated: false });
   const open = (next: Screen) => {
     if (lock.current) return;
     if (!stale) setNotice(null);
+    setAsOf(Date.now());
     setScreen(next);
     setSlot('');
     top();
@@ -134,15 +141,20 @@ export default function Patient({ api }: { api: Api }) {
     try {
       const [catalog, mine] = await Promise.all([api.catalog(), api.appointments()]);
       if (n !== request.current) return;
+      setAsOf(Date.now());
       setData(catalog);
-      setVisits(mine.appointments);
+      setRows(mine.appointments);
+      setReceipts(previous => awaitingRead(previous, mine.appointments));
+      setUnresolved(previous => unresolvedSelections(previous, mine.appointments));
       setStale(false);
     } catch (error) {
       if (n === request.current) {
         setStale(true);
         if (error instanceof Error && /Сессия истекла|недоступно для этой роли/.test(error.message)) {
           setData(null);
-          setVisits([]);
+          setRows([]);
+          setReceipts([]);
+          setUnresolved([]);
           setScreen('schedule');
           setSlot('');
           setNotice({ kind: 'error', text: 'Нет доступа. Нажмите «Сменить роль» и войдите снова.' });
@@ -178,14 +190,21 @@ export default function Patient({ api }: { api: Api }) {
   const siteSlots = data?.slots.filter(x => x.clinicId === site?.id) ?? [];
   const services = data?.services.filter(v => siteSlots.some(x => x.serviceId === v.id)) ?? [];
   const service = services.find(v => v.id === serviceId) ?? services[0];
+  const checking = unresolved.filter(choice => choice.site.id === site?.id);
   const slots = siteSlots.filter(x => x.serviceId === service?.id && x.available &&
+    !checking.some(choice => choice.slot.id === x.id) &&
     !visits.some(a => a.slotId === x.id)).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const selected = slots.find(x => x.id === slotId);
   const mine = data && site ? visits.filter(v => belongsTo(v, site, data)) : [];
-  const upcoming = mine.filter(v => v.status !== 'published')
-    .sort((a, b) => (a.startsAt ?? '').localeCompare(b.startsAt ?? ''));
-  const history = mine.filter(v => v.status === 'published')
-    .sort((a, b) => (b.startsAt ?? '').localeCompare(a.startsAt ?? ''));
+  const { upcoming, past, undated } = groupVisits(mine, asOf);
+  const nextStart = upcoming[0]?.startsAt;
+  useEffect(() => {
+    if (screen !== 'visits' || !nextStart) return;
+    // Advance the visible group at the start time, without polling the network.
+    const delay = Math.max(1, Math.min(86_400_000, Date.parse(nextStart) - Date.now()));
+    const timer = setTimeout(() => setAsOf(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [screen, nextStart, asOf]);
   const review = screen === 'review';
   const busy = sending || refreshing;
 
@@ -195,22 +214,26 @@ export default function Patient({ api }: { api: Api }) {
     setSending(true);
     setNotice(null);
     const n = ++request.current;
-    let result: Notice;
+    const choice = { slot: selected, site, service };
+    let result: Notice | null = null;
     try {
       const { appointment } = await api.book(selected.id);
       if (n !== request.current) return;
-      if (appointment.slotId !== selected.id || !data || !belongsTo(appointment, site, data)) {
+      if (appointment.status !== 'booked' || !matchesSelection(appointment, choice)) {
         throw new Error('unexpected booking response');
       }
-      setVisits(prev => [appointment, ...prev.filter(v => v.id !== appointment.id)]);
+      setReceipts(previous => [{ choice, appointment }, ...previous]);
       result = { kind: 'ok', text: demoBookingReceipt(api.demoMode, appointment) };
     } catch (error) {
       if (n !== request.current) return;
       // A lost response is ambiguous: reconcile by reading, never replay the POST.
       const conflict = error instanceof Error && error.message.startsWith('Время уже занято');
-      result = { kind: 'error', text: conflict
-        ? 'Это время уже занято. Выберите другое окно в разделе «Записаться».'
-        : 'Не удалось подтвердить запись. Проверьте список приёмов перед повтором.' };
+      if (conflict) {
+        result = { kind: 'error', text: 'Это время уже занято. Выберите другое окно в разделе «Записаться».' };
+      } else {
+        // A stale catalog read must not make this slot bookable again in this session.
+        setUnresolved(previous => [...previous, choice]);
+      }
     } finally {
       lock.current = false;
       if (n === request.current) setSending(false);
@@ -257,6 +280,18 @@ export default function Patient({ api }: { api: Api }) {
           <Text style={notice.kind === 'ok' ? s.receipt : s.error}>{notice.text}</Text>
         </View>
       )}
+      {!review && !refreshing && !stale && receipts.some(r => r.choice.site.id === site?.id) && (
+        <Text style={s.advisory} testID="patient-syncing" accessibilityLiveRegion="polite">
+          Квитанция получена, но список на демостенде ещё не обновился. Не повторяйте запись. Нажмите «Обновить».
+        </Text>
+      )}
+      {!review && !refreshing && checking.map(({ slot, service: requested }) => (
+        <View key={slot.id} accessibilityRole="alert" style={[s.message, s.warning]} testID="patient-unconfirmed">
+          <Text style={s.error}>
+            Статус записи неизвестен: {requested.name}, {slot.label}. Не отправляйте её повторно. Нажмите «Обновить», чтобы проверить список приёмов.
+          </Text>
+        </View>
+      ))}
       {!data && refreshing && <ActivityIndicator size="large" color={teal} accessibilityLabel="Загрузка расписания" />}
       {data && !site && <Text style={s.body}>Доступных клиник пока нет.</Text>}
       {site && !review && (
@@ -351,7 +386,10 @@ export default function Patient({ api }: { api: Api }) {
                   </View>
                 </View>
               </View>
-              <Text style={s.advisory}>Это учебная запись. Она не создаёт визит в настоящей клинике.</Text>
+              <Text style={s.advisory}>
+                Это учебная запись. Она не создаёт визит в настоящей клинике.
+                {site.id === 'south' && ' Врач из демо видит только записи филиала «Север». Для показа обеих ролей выберите «Север».'}
+              </Text>
               <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || stale, busy: sending }}
                 disabled={busy || stale} onPress={() => void confirm()} testID="patient-confirm"
                 style={({ pressed }) => [s.cta, (busy || stale) && s.disabled, pressed && s.pressed]}>
@@ -370,7 +408,7 @@ export default function Patient({ api }: { api: Api }) {
       )}
       {site && screen === 'visits' && (
         <>
-          <View style={s.section}>
+          <View style={s.section} testID="patient-upcoming">
             <Heading>Предстоящие приёмы</Heading>
             {!upcoming.length && (
               <View style={s.card}>
@@ -380,12 +418,18 @@ export default function Patient({ api }: { api: Api }) {
                 </Pressable>
               </View>
             )}
-            {upcoming.map(v => <VisitCard key={v.id} item={v} site={site} />)}
+            {upcoming.map(v => <VisitCard key={v.id} item={v} site={site} period="upcoming" />)}
           </View>
-          <View style={s.section}>
-            <Heading>История посещений</Heading>
-            {history.length === 0 && <Text style={s.body}>В этой клинике пока нет завершённых приёмов.</Text>}
-            {history.map(v => <VisitCard key={v.id} item={v} site={site} />)}
+          {!!undated.length && (
+            <View style={s.section} testID="patient-undated">
+              <Heading>Время требует уточнения</Heading>
+              {undated.map(v => <VisitCard key={v.id} item={v} site={site} period="undated" />)}
+            </View>
+          )}
+          <View style={s.section} testID="patient-history">
+            <Heading>История записей</Heading>
+            {!past.length && <Text style={s.body}>В этой клинике пока нет прошлых записей.</Text>}
+            {past.map(v => <VisitCard key={v.id} item={v} site={site} period="past" />)}
           </View>
           {(site.bonusPoints != null || site.balanceDueKzt != null) && (
             <View style={s.section}>
@@ -484,11 +528,12 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: '#C0E7DE' },
   path: { marginTop: 6, gap: 7 },
   pathTitle: { color: ink, fontWeight: '700', fontSize: 14 },
-  steps: { flexDirection: 'row', gap: 6 },
-  step: { flex: 1, gap: 5 },
-  line: { height: 5, borderRadius: 3, backgroundColor: '#DCE7E7' },
-  done: { backgroundColor: teal },
-  stage: { color: muted, fontSize: 13, fontWeight: '600' },
+  step: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  marker: { marginTop: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1.5,
+    borderColor: '#7D9599', alignItems: 'center', justifyContent: 'center' },
+  done: { backgroundColor: teal, borderColor: teal },
+  check: { color: '#FFF', fontSize: 11, lineHeight: 13, fontWeight: '700' },
+  stage: { flex: 1, color: muted, fontSize: 14, lineHeight: 20 },
   resultTitle: { color: '#075B53', fontWeight: '700', fontSize: 16 },
   result: { color: ink, fontSize: 16, lineHeight: 23 },
   disclosure: { color: '#3A5F60', fontSize: 13, lineHeight: 19, borderTopWidth: 1,

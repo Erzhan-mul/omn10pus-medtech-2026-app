@@ -215,12 +215,14 @@ async function remoteSession(role: Role, base: string): Promise<Session> {
     async update(id, note, publish) {
       if (role !== 'doctor') throw new Error(wrongRole);
       if (!/^[a-z0-9_-]+$/i.test(id)) throw new Error(missing);
+      const text = validateNote(note, publish);
       const result = await request<{ appointment: Appointment }>(
         base, '/appointments/' + encodeURIComponent(id), 'PATCH', token, {
-          note: validateNote(note, publish), publish,
+          note: text, publish,
         },
       );
-      if (result?.appointment?.id !== id || result.appointment.status !== (publish ? 'published' : 'draft')) {
+      if (result?.appointment?.id !== id || result.appointment.status !== (publish ? 'published' : 'draft') ||
+          result.appointment.note !== text) {
         throw new Error(uncertain);
       }
       return { appointment: visible(result.appointment, role) };

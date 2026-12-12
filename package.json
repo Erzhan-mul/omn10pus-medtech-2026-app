@@ -16,7 +16,7 @@
     "verify": "npm run typecheck && expo install --check",
     "bundle": "expo export --platform all --max-workers 2 --output-dir dist",
     "bundle:web": "expo export --platform web --max-workers 2 --output-dir dist-web",
-    "test": "node --test backend/server.test.mjs backend/api-client.test.mjs",
+    "test": "node --test backend/server.test.mjs backend/api-client.test.mjs backend/visit-status.test.mjs",
     "demo:server": "node backend/server.mjs"
   },
   "dependencies": {

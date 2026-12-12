@@ -119,6 +119,7 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
     return (
       <Editor
         key={visit.id} api={api} visit={visit} onEditorState={onEditorState} back={() => setSelected(null)}
+        recheck={() => { setSelected(null); void refresh(); }}
         history={roster.filter(v => v.id !== visit.id && v.status === 'published' &&
           visit.patientId && v.patientId === visit.patientId && v.startsAt && visit.startsAt &&
           Date.parse(v.startsAt) < Math.min(Date.now(), Date.parse(visit.startsAt)))}
@@ -190,13 +191,14 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
   );
 }
 
-type EditorProps = DoctorProps & { visit: Appointment; history: Appointment[]; back: () => void; onSaved: (v: Appointment) => void };
+type EditorProps = DoctorProps & { visit: Appointment; history: Appointment[]; back: () => void; recheck: () => void; onSaved: (v: Appointment) => void };
 
-function Editor({ api, visit, history, back, onSaved, onEditorState }: EditorProps) {
+function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: EditorProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [note, setNote] = useState(visit.note ?? '');
   const [dialog, setDialog] = useState<'publish' | 'discard' | null>(null);
   const [saving, setSaving] = useState(false);
+  const [needsCheck, setNeedsCheck] = useState(false);
   const [error, setError] = useState('');
   const alive = useRef(true);
   const lock = useRef(false);
@@ -213,12 +215,14 @@ function Editor({ api, visit, history, back, onSaved, onEditorState }: EditorPro
     onEditorState?.(saving ? 'saving' : dirty ? 'dirty' : 'idle');
   }, [dirty, saving, onEditorState]);
 
+  const exit = needsCheck ? recheck : back;
+
   const leave = useCallback(() => {
     if (lock.current) return;
     Keyboard.dismiss();
     if (dirty) setDialog('discard');
-    else back();
-  }, [back, dirty]);
+    else exit();
+  }, [exit, dirty]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -227,7 +231,7 @@ function Editor({ api, visit, history, back, onSaved, onEditorState }: EditorPro
   }, [leave]);
 
   async function save(publish: boolean) {
-    if (lock.current || published || !note.trim() || (publish && (!ready || dialog !== 'publish'))) return;
+    if (lock.current || needsCheck || published || !note.trim() || (publish && (!ready || dialog !== 'publish'))) return;
     lock.current = true;
     Keyboard.dismiss();
     setDialog(null);
@@ -242,7 +246,10 @@ function Editor({ api, visit, history, back, onSaved, onEditorState }: EditorPro
       setNote(appointment.note ?? '');
       onSaved(appointment);
     } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : 'Действие не подтверждено. Обновите список записей.');
+      if (alive.current) {
+        setNeedsCheck(true);
+        setError(e instanceof Error ? e.message : 'Действие не подтверждено. Обновите список записей.');
+      }
     } finally {
       lock.current = false;
       if (alive.current) setSaving(false);
@@ -285,23 +292,26 @@ function Editor({ api, visit, history, back, onSaved, onEditorState }: EditorPro
               <Text style={s.caption}>Только учебный пример. Не вводите личные или медицинские данные.</Text>
               <TextInput
                 testID="doctor-note" accessibilityLabel="Организационная заметка"
-                multiline maxLength={limit} textAlignVertical="top" editable={!saving}
+                multiline maxLength={limit} textAlignVertical="top" editable={!saving && !needsCheck}
                 value={note} onChangeText={t => { setNote(t); setError(''); }}
                 placeholder="Добавьте заметку о визите" placeholderTextColor="#536F74" selectionColor={teal} style={s.field}
               />
               <View style={s.row}>
                 {!note.trim() ? (
-                  <Action title="Вставить пример" secondary disabled={saving} onPress={() => setNote(example)} testID="doctor-example" />
-                ) : <Text style={[s.caption, s.shrink, s.stateLabel, dirty ? s.unsaved : s.saved]}>{dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</Text>}
+                  <Action title="Вставить пример" secondary disabled={saving || needsCheck} onPress={() => setNote(example)} testID="doctor-example" />
+                ) : <Text style={[s.caption, s.shrink, s.stateLabel, dirty ? s.unsaved : s.saved]}>{needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</Text>}
                 <Text style={s.counter}>{note.length}/{limit}</Text>
               </View>
               {error ? <Text style={s.error} accessibilityRole="alert">{error}</Text> : null}
-              <Text style={s.caption}>{ready ? 'Пока пациент не видит черновик.' : 'Сначала сохраните черновик. Пациент его не увидит.'}</Text>
+              {needsCheck ? <>
+                <Text style={s.caption}>Не повторяйте действие, пока не проверите протокол. При обновлении откроется список приёмов; местные правки не сохранятся.</Text>
+                <Action title="Обновить список приёмов" secondary onPress={recheck} testID="doctor-recheck" />
+              </> : <Text style={s.caption}>{ready ? 'Пока пациент не видит черновик.' : 'Сначала сохраните черновик. Пациент его не увидит.'}</Text>}
               <Action
                 title={saving ? 'Сохраняем…' : 'Сохранить черновик'} testID="doctor-draft"
-                secondary={ready} disabled={saving || !dirty || !note.trim()} onPress={() => void save(false)}
+                secondary={ready} disabled={saving || needsCheck || !dirty || !note.trim()} onPress={() => void save(false)}
               />
-              <Action title="Опубликовать" testID="doctor-publish" disabled={!ready || saving}
+              <Action title="Опубликовать" testID="doctor-publish" disabled={!ready || saving || needsCheck}
                 onPress={() => { Keyboard.dismiss(); setDialog('publish'); }} />
             </>
           )}
@@ -323,7 +333,7 @@ function Editor({ api, visit, history, back, onSaved, onEditorState }: EditorPro
               ) : <Text style={s.body}>Несохранённый текст будет потерян.</Text>}
             </ScrollView>
             <Action title={dialog === 'publish' ? 'Да, опубликовать' : 'Выйти без сохранения'}
-              testID="doctor-confirm" onPress={() => dialog === 'publish' ? void save(true) : back()} />
+              testID="doctor-confirm" onPress={() => dialog === 'publish' ? void save(true) : exit()} />
             <Action title="Отмена" secondary onPress={() => setDialog(null)} testID="doctor-cancel" />
           </View>
         </View>

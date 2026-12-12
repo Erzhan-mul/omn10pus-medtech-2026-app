@@ -148,3 +148,31 @@ test('all active offline references are distinct and shared across role screens'
   assert.equal(visitReference('a2bc34ef-1234'), 'A2BC34EF');
 });
 
+
+test('doctor PATCH requires the exact submitted text, without replaying ambiguous writes', async t => {
+  const row = {
+    id: 'visit', slotId: 'slot', clinicId: 'north', clinicName: 'Север · демо',
+    doctorName: 'Врач · демо', patientName: 'Демо', slotLabel: '09:00', serviceName: 'Услуга',
+  };
+  const input = '  QA\nСогласовано  ';
+  const writes = [];
+  let reply;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    if (init.method === 'POST') return Response.json({ role: 'doctor', name: 'Демо', token: 'synthetic' });
+    writes.push({ method: init.method, body: JSON.parse(init.body) });
+    return Response.json({ appointment: reply });
+  });
+  const doctor = (await login('doctor', 'http://127.0.0.1')).api;
+  for (const publish of [false, true]) {
+    const status = publish ? 'published' : 'draft';
+    for (const note of [undefined, 'Устаревшая заметка', input.trim()]) {
+      reply = { ...row, status, note };
+      const before = writes.length;
+      const save = doctor.update(row.id, input, publish);
+      if (note === input.trim()) assert.equal((await save).appointment.note, input.trim());
+      else await assert.rejects(save, /Нет подтверждения/);
+      assert.deepEqual(writes.slice(before), [{ method: 'PATCH', body: { note: input.trim(), publish } }]);
+    }
+  }
+});
+
