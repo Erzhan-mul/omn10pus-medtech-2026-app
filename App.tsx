@@ -10,10 +10,12 @@ import Doctor from './ui/Doctor';
 
 declare const process: { env: { EXPO_PUBLIC_DEMO_URL?: string } };
 
-const teal = '#087E78';
-const ink = '#10243B';
-const paper = '#F3F7FA';
-const muted = '#496278';
+const teal = '#087D73';
+const ink = '#102B35';
+const paper = '#F2F7F7';
+const muted = '#4A656C';
+const deep = '#0D353B';
+const line = '#DCE9E8';
 const roles = [
   { role: 'patient', title: 'Пациент', description: 'Записаться на приём и посмотреть результаты' },
   { role: 'doctor', title: 'Врач', description: 'Открыть расписание и заполнить протокол' },
@@ -39,6 +41,15 @@ function demoOrigin(input: string): string | null {
   }
 }
 
+function DemoBadge({ onDark = false }: { onDark?: boolean }) {
+  return (
+    <View style={[s.banner, onDark && s.heroBadge]}>
+      <View style={[s.dot, onDark && s.brightDot]} />
+      <Text style={[s.bannerText, onDark && s.badgeText]}>Демо · Вымышленные данные</Text>
+    </View>
+  );
+}
+
 function RoleIcon({ patient }: { patient: boolean }) {
   return (
     <View style={[s.iconBox, patient && s.iconPatient]} accessible={false}>
@@ -48,10 +59,11 @@ function RoleIcon({ patient }: { patient: boolean }) {
           <View style={s.shoulders} />
         </>
       ) : (
-        <>
+        <View style={s.caseBody}>
+          <View style={s.handle} />
           <View style={s.plus} />
           <View style={[s.plus, s.plusSide]} />
-        </>
+        </View>
       )}
     </View>
   );
@@ -142,12 +154,9 @@ export default function App() {
     <SafeAreaView style={s.safe}>
       <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={s.banner}>
-          <View style={s.dot} />
-          <Text style={s.bannerText}>Демо · Вымышленные данные</Text>
-        </View>
         {session ? (
           <View style={s.flex}>
+            <DemoBadge />
             <View style={s.toolbar}>
               <View style={s.flex}>
                 <Text style={s.identity} numberOfLines={1}>
@@ -176,12 +185,21 @@ export default function App() {
             showsVerticalScrollIndicator={false}
           >
             <View style={s.content}>
-              <View style={s.brandRow}>
-                <Text style={s.brand}>My<Text style={s.brandAccent}>Doc</Text></Text>
-                <Text style={s.label}>OMN10PUS</Text>
+              <View style={s.hero}>
+                <View style={s.brandRow}>
+                  <View style={s.wordmark}>
+                    <View style={s.mark} accessible={false}>
+                      <View style={s.markV} />
+                      <View style={s.markH} />
+                    </View>
+                    <Text style={s.brand}>My<Text style={s.brandAccent}>Doc</Text></Text>
+                  </View>
+                  <Text style={s.label}>OMN10PUS</Text>
+                </View>
+                <Text accessibilityRole="header" style={s.heading}>Выберите роль</Text>
+                <Text style={s.lead}>Запишитесь в клинику «Север» как пациент. Затем откройте запись как врач.</Text>
+                <DemoBadge onDark />
               </View>
-              <Text accessibilityRole="header" style={s.heading}>Выберите роль</Text>
-              <Text style={s.lead}>Запишитесь в клинику «Север» как пациент. Затем откройте запись как врач.</Text>
               {roles.map(({ role, title, description }) => {
                 const patient = role === 'patient';
                 const busy = pending === role;
@@ -191,20 +209,24 @@ export default function App() {
                     accessibilityRole="button" accessibilityLabel={title} accessibilityHint={description}
                     accessibilityState={{ busy, disabled: busy }}
                     disabled={busy} onPress={() => enter(role)}
-                    style={({ pressed }) => [s.card, patient && s.primary, pressed && s.pressed]}
+                    style={({ pressed }) => [s.card, pressed && s.cardPressed]}
                   >
                     <RoleIcon patient={patient} />
                     <View style={s.flex}>
-                      <Text style={[s.cardTitle, patient && s.white]}>{busy ? 'Входим…' : title}</Text>
-                      <Text style={[s.description, patient && s.light]}>{description}</Text>
+                      <Text style={s.cardTitle}>{busy ? 'Входим…' : title}</Text>
+                      <Text style={s.description}>{description}</Text>
                     </View>
-                    {busy ? <ActivityIndicator color={patient ? '#FFF' : teal} />
-                      : <Text style={[s.arrow, patient && s.white]}>›</Text>}
+                    {busy ? <ActivityIndicator color={teal} /> : (
+                      <View style={s.arrow} accessible={false}>
+                        <View style={s.shaft} />
+                        <View style={s.tip} />
+                      </View>
+                    )}
                   </Pressable>
                 );
               })}
-              {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
-              <View style={s.settings}>
+              {!!error && !expanded && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
+              <View style={[s.settings, expanded && s.settingsOpen]}>
                 <Pressable
                   accessibilityRole="button" accessibilityState={{ expanded }}
                   accessibilityLabel={'Режим: ' + mode + '. Настроить демостенд'}
@@ -232,6 +254,7 @@ export default function App() {
                       onChangeText={text => { setDraft(text); setError(''); }}
                       style={s.input}
                     />
+                    {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
                     <Pressable accessibilityRole="button" disabled={!draft.trim()}
                       onPress={() => applyMode(draft)}
                       style={({ pressed }) => [s.action, !draft.trim() && s.disabled, pressed && s.pressed]}>
@@ -258,47 +281,92 @@ export default function App() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: paper },
   flex: { flex: 1 },
-  banner: { backgroundColor: '#FFF1D4', paddingVertical: 7, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#AD6600' },
-  bannerText: { flexShrink: 1, fontSize: 12, fontWeight: '600', color: '#794500' },
-  scroll: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 28 },
+  scroll: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 28 },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center' },
-  brandRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 24, marginBottom: 32 },
-  brand: { fontSize: 28, letterSpacing: -1.3, fontWeight: '800', color: ink },
-  brandAccent: { color: teal },
-  label: { color: muted, fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
-  heading: { color: ink, fontWeight: '800', fontSize: 32, letterSpacing: -1 },
-  lead: { marginTop: 9, marginBottom: 24, color: muted, fontSize: 16, lineHeight: 23 },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 22, paddingHorizontal: 17, marginBottom: 13, backgroundColor: '#FFF', borderColor: '#D5E2EB', borderWidth: 1, borderRadius: 21 },
-  primary: { backgroundColor: teal, borderColor: teal },
-  iconBox: { width: 44, height: 44, borderRadius: 15, backgroundColor: '#DEF4EF', justifyContent: 'center', alignItems: 'center', gap: 3 },
-  iconPatient: { backgroundColor: '#FFFFFF20' },
-  head: { width: 12, height: 12, borderWidth: 2, borderColor: '#FFF', borderRadius: 6 },
-  shoulders: { width: 22, height: 9, borderWidth: 2, borderColor: '#FFF', borderTopLeftRadius: 12, borderTopRightRadius: 12, borderBottomWidth: 0 },
-  plus: { width: 6, height: 21, backgroundColor: teal, borderRadius: 2 },
+  hero: { backgroundColor: deep, borderRadius: 24, paddingHorizontal: 21, paddingVertical: 20, marginBottom: 16 },
+  brandRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  wordmark: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  mark: { width: 26, height: 26, justifyContent: 'center', alignItems: 'center' },
+  markV: { position: 'absolute', width: 10, height: 26, backgroundColor: '#6FD9C5', borderRadius: 3 },
+  markH: { width: 26, height: 10, borderRadius: 3, backgroundColor: '#A5F1DB' },
+  brand: { fontSize: 23, letterSpacing: -0.9, fontWeight: '800', color: '#FFFFFF' },
+  brandAccent: { color: '#96E7D5' },
+  label: { color: '#B0CDC9', fontSize: 10, fontWeight: '700', letterSpacing: 1.7 },
+  heading: { color: '#FFFFFF', fontWeight: '700', fontSize: 32, letterSpacing: -1, marginTop: 26 },
+  lead: { marginTop: 8, color: '#D2E8E5', fontSize: 15, lineHeight: 22 },
+  banner: {
+    backgroundColor: '#FFF4DA', paddingVertical: 6, paddingHorizontal: 16,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
+  },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#A5680F' },
+  bannerText: { flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 16, color: '#744808' },
+  heroBadge: { alignSelf: 'flex-start', backgroundColor: '#314849', paddingHorizontal: 10, marginTop: 16, borderRadius: 9 },
+  brightDot: { backgroundColor: '#FFC369' },
+  badgeText: { color: '#FFE3AC' },
+
+  card: {
+    flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 110,
+    paddingVertical: 19, paddingHorizontal: 16, marginBottom: 12,
+    backgroundColor: '#FFFFFF', borderColor: line, borderWidth: 1, borderRadius: 19,
+  },
+  cardPressed: { backgroundColor: '#E9F6F3', borderColor: '#91CBC1' },
+  cardTitle: { color: ink, fontSize: 21, fontWeight: '700', letterSpacing: -0.4 },
+  description: { fontSize: 14, lineHeight: 20, color: muted, marginTop: 4 },
+  iconBox: {
+    width: 46, height: 46, borderRadius: 15, backgroundColor: '#E6EFF3',
+    justifyContent: 'center', alignItems: 'center', gap: 3,
+  },
+  iconPatient: { backgroundColor: '#DDF5EE' },
+  head: { width: 12, height: 12, borderWidth: 2, borderColor: teal, borderRadius: 6 },
+  shoulders: {
+    width: 22, height: 9, borderWidth: 2, borderColor: teal, borderTopLeftRadius: 10,
+    borderTopRightRadius: 10, borderBottomLeftRadius: 3, borderBottomRightRadius: 3,
+  },
+  caseBody: {
+    width: 24, height: 19, borderColor: '#33586C', borderWidth: 2, borderRadius: 5,
+    justifyContent: 'center', alignItems: 'center', marginTop: 4,
+  },
+  handle: {
+    position: 'absolute', top: -7, height: 6, width: 12, borderColor: '#33586C',
+    borderWidth: 2, borderBottomWidth: 0, borderTopLeftRadius: 4, borderTopRightRadius: 4,
+  },
+  plus: { width: 2, height: 9, backgroundColor: '#33586C', borderRadius: 1 },
   plusSide: { position: 'absolute', transform: [{ rotate: '90deg' }] },
-  cardTitle: { color: ink, fontSize: 21, fontWeight: '700' },
-  description: { fontSize: 14, lineHeight: 19, color: muted, marginTop: 5 },
-  white: { color: '#FFF' },
-  light: { color: '#ECFFFE' },
-  arrow: { fontSize: 32, color: teal, fontWeight: '400' },
+  arrow: { width: 20, height: 20, justifyContent: 'center' },
+  shaft: { height: 2, width: 17, borderRadius: 1, backgroundColor: teal },
+  tip: {
+    position: 'absolute', width: 10, height: 10, right: 4, borderColor: teal,
+    borderTopWidth: 2, borderRightWidth: 2, transform: [{ rotate: '45deg' }],
+  },
+
+  settings: { marginTop: 8, paddingHorizontal: 5, borderTopWidth: 1, borderColor: '#D0E1E0' },
+  settingsOpen: { backgroundColor: '#FFFFFF', paddingHorizontal: 16, borderRadius: 18, borderWidth: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingTop: 15, paddingBottom: 9, gap: 12, minHeight: 62 },
+  mode: { fontSize: 16, fontWeight: '600', color: ink, marginTop: 3 },
+  panel: { borderTopWidth: 1, borderTopColor: line, paddingTop: 14, paddingBottom: 4, gap: 10 },
+  note: { color: muted, fontSize: 14, lineHeight: 20 },
+  input: {
+    minHeight: 50, borderRadius: 12, paddingHorizontal: 13, borderColor: '#9BB5B6',
+    borderWidth: 1, backgroundColor: '#F8FBFB', color: ink, fontSize: 16,
+  },
+  action: { minHeight: 50, borderRadius: 12, backgroundColor: teal, justifyContent: 'center', alignItems: 'center', padding: 10 },
+  actionText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  local: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  link: { color: '#076D65', fontSize: 14, fontWeight: '700' },
+  foot: { color: muted, fontSize: 13, lineHeight: 19, marginHorizontal: 5 },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.5 },
-  settings: { marginTop: 14, paddingHorizontal: 16, borderWidth: 1, borderColor: '#D5E2EB', borderRadius: 17, backgroundColor: '#FFF' },
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, gap: 12 },
-  mode: { fontSize: 16, fontWeight: '600', color: ink, marginTop: 3 },
-  guard: { paddingVertical: 5, paddingHorizontal: 16, backgroundColor: '#FFF1D4', color: '#794500', fontSize: 12, lineHeight: 16 },
-  error: { color: '#982C30', fontSize: 14, lineHeight: 20, marginTop: 4 },
-  panel: { borderTopWidth: 1, borderTopColor: '#E1E8ED', paddingTop: 14, paddingBottom: 4, gap: 10 },
-  note: { color: muted, fontSize: 14, lineHeight: 20 },
-  input: { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, borderColor: '#A4B8C7', borderWidth: 1, color: ink, fontSize: 16 },
-  action: { minHeight: 48, borderRadius: 12, backgroundColor: teal, justifyContent: 'center', alignItems: 'center', padding: 9 },
-  actionText: { color: '#FFF', fontSize: 15, fontWeight: '700' },
-  local: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  link: { color: '#076E69', fontSize: 14, fontWeight: '700' },
-  foot: { color: muted, fontSize: 13, lineHeight: 19, marginTop: 10, marginHorizontal: 4 },
-  toolbar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 5, gap: 10, backgroundColor: '#FFF', borderBottomColor: '#DDE7ED', borderBottomWidth: 1 },
-  identity: { fontSize: 15, color: ink, fontWeight: '700', marginBottom: 2 },
-  sub: { color: muted, fontSize: 12 },
-  switchRole: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 3 },
+  error: { color: '#902D37', backgroundColor: '#FDEEEF', fontSize: 14, lineHeight: 20, padding: 12, borderRadius: 10 },
+
+  toolbar: {
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 8,
+    gap: 10, backgroundColor: '#FFFFFF', borderBottomColor: line, borderBottomWidth: 1,
+  },
+  identity: { fontSize: 15, color: ink, fontWeight: '700', marginBottom: 3 },
+  sub: { color: muted, fontSize: 12, fontWeight: '500' },
+  switchRole: {
+    minHeight: 44, justifyContent: 'center', paddingHorizontal: 12,
+    backgroundColor: '#E7F5F1', borderRadius: 13,
+  },
+  guard: { paddingVertical: 6, paddingHorizontal: 18, backgroundColor: '#FFF4DA', color: '#744808', fontSize: 12, lineHeight: 17 },
 });

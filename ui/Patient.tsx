@@ -7,7 +7,8 @@ import { demoBookingReceipt, visitReference, type Api, type Appointment, type Ca
 
 type Screen = 'schedule' | 'visits' | 'review';
 type Notice = { kind: 'ok' | 'error'; text: string };
-const ink = '#10243B', teal = '#087E78', muted = '#496077', line = '#D8E4EC';
+const ink = '#102B35', deep = '#0D353B', teal = '#087D73';
+const muted = '#48636B', line = '#DCE9E8', canvas = '#F2F7F7';
 
 // An unknown or ambiguous clinic must never leak into the selected clinic's list.
 function belongsTo(visit: Appointment, site: Clinic, data: Catalog) {
@@ -29,8 +30,28 @@ function byDay(slots: Slot[]) {
   return [...days.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
-function Heading({ children }: { children: React.ReactNode }) {
-  return <Text accessibilityRole="header" style={s.heading}>{children}</Text>;
+function Heading({ children, step }: { children: React.ReactNode; step?: number }) {
+  return (
+    <View style={s.headingRow}>
+      {step != null && (
+        <View style={s.number} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text style={s.numberText}>{step}</Text>
+        </View>
+      )}
+      <Text accessibilityRole="header" style={s.heading}>{children}</Text>
+    </View>
+  );
+}
+
+function CalendarMark({ light = false }: { light?: boolean }) {
+  const color = light ? '#93E4D4' : teal;
+  return (
+    <View style={[s.calendar, { borderColor: color }]} accessible={false}>
+      <View style={[s.binding, { left: 3, backgroundColor: color }]} />
+      <View style={[s.binding, { right: 3, backgroundColor: color }]} />
+      <View style={[s.calendarRule, { backgroundColor: color }]} />
+    </View>
+  );
 }
 
 function Path({ ready }: { ready: boolean }) {
@@ -58,19 +79,21 @@ function VisitCard({ item, site }: { item: Appointment; site: Clinic }) {
   const published = item.status === 'published' && !!item.note?.trim();
   return (
     <View style={s.card} testID={'patient-visit-' + item.id}>
-      <View style={s.spread}>
+      <View style={[s.spread, s.visitHeader]}>
         <Text style={s.date}>{item.slotLabel}</Text>
         <Text style={s.id} selectable>№ {visitReference(item.id)}</Text>
       </View>
-      <Text style={s.strong}>{item.serviceName}</Text>
-      <Text style={s.body}>{item.doctorName}</Text>
-      <Text style={s.caption}>{site.name} · {site.address}</Text>
+      <View style={s.detail}>
+        <Text style={s.strong}>{item.serviceName}</Text>
+        <Text style={s.body}>{item.doctorName}</Text>
+        <Text style={s.caption}>{site.name} · {site.address}</Text>
+      </View>
       <Path ready={published} />
       {published ? (
         <View style={s.published}>
           <Text style={s.resultTitle}>Заключение опубликовано</Text>
           <Text style={s.result} selectable>{item.note}</Text>
-          <Text style={s.caption}>Демо-протокол · не отправлен в МИС</Text>
+          <Text style={s.disclosure}>Демо-протокол · не отправлен в МИС</Text>
         </View>
       ) : (
         <Text style={s.caption}>Запись подтверждена. Заключение пока недоступно.</Text>
@@ -226,14 +249,19 @@ export default function Patient({ api }: { api: Api }) {
       {notice && (
         <View accessibilityRole="alert" accessibilityLiveRegion="polite"
           style={[s.message, notice.kind === 'error' && s.warning]}>
-          <Text style={notice.kind === 'ok' ? s.resultTitle : s.error}>{notice.text}</Text>
+          {notice.kind === 'ok' && (
+            <View style={s.seal} accessible={false}>
+              <View style={s.tick} />
+            </View>
+          )}
+          <Text style={notice.kind === 'ok' ? s.receipt : s.error}>{notice.text}</Text>
         </View>
       )}
       {!data && refreshing && <ActivityIndicator size="large" color={teal} accessibilityLabel="Загрузка расписания" />}
       {data && !site && <Text style={s.body}>Доступных клиник пока нет.</Text>}
       {site && !review && (
         <View style={s.section}>
-          <Heading>Клиника и филиал</Heading>
+          <Heading step={screen === 'schedule' ? 1 : undefined}>Клиника и филиал</Heading>
           <View style={s.flow}>
             {sites.map(c => {
               const active = site.id === c.id;
@@ -253,7 +281,7 @@ export default function Patient({ api }: { api: Api }) {
       {site && screen === 'schedule' && (
         <>
           <View style={s.section}>
-            <Heading>Услуга</Heading>
+            <Heading step={2}>Услуга</Heading>
             <View style={s.flow}>
               {services.map(v => (
                 <Pressable key={v.id} accessibilityRole="radio"
@@ -270,15 +298,18 @@ export default function Patient({ api }: { api: Api }) {
           </View>
           {!!service && (
             <View style={s.section}>
-              <Heading>Свободное время</Heading>
-              <Text style={s.caption}>Время клиники (UTC+5). Выберите врача и время.</Text>
+              <Heading step={3}>Свободное время</Heading>
+              <Text style={s.hint}>Время клиники (UTC+5). Выберите врача и время.</Text>
               {!slots.length && <Text style={s.body}>Свободных окон нет. Выберите другую услугу или филиал.</Text>}
               {byDay(slots).map(([day, group]) => (
                 <View key={day} style={s.card}>
-                  <Text style={s.strong}>{group[0].label.split('·')[0].trim() || day}</Text>
+                  <View style={s.dayRow}>
+                    <CalendarMark />
+                    <Text style={s.day}>{group[0].label.split('·')[0].trim() || day}</Text>
+                  </View>
                   {[...new Set(group.map(slot => slot.doctorName))].map(name => (
                     <View key={name} style={s.group}>
-                      <Text style={s.body}>{name}</Text>
+                      <Text style={s.clinician}>{name}</Text>
                       <View style={s.flow}>
                         {group.filter(x => x.doctorName === name).map(slot => (
                           <Pressable key={slot.id} accessibilityRole="button" disabled={busy || stale}
@@ -303,15 +334,24 @@ export default function Patient({ api }: { api: Api }) {
           <Heading>Проверьте запись</Heading>
           {selected && site && service ? (
             <>
-              <View style={s.card}>
-                <Text style={s.date}>{selected.label}</Text>
-                <Text style={s.strong}>{service.name}</Text>
-                <Text style={s.body}>{selected.doctorName}</Text>
-                <View style={s.divider} />
-                <Text style={s.strong}>{site.name}</Text>
-                <Text style={s.body}>{site.address}</Text>
+              <View style={s.reviewCard}>
+                <View style={s.reviewHeader}>
+                  <CalendarMark light />
+                  <Text style={s.reviewDate}>{selected.label}</Text>
+                </View>
+                <View style={s.reviewDetails}>
+                  <View style={s.detail}>
+                    <Text style={s.strong}>{service.name}</Text>
+                    <Text style={s.body}>{selected.doctorName}</Text>
+                  </View>
+                  <View style={s.divider} />
+                  <View style={s.detail}>
+                    <Text style={s.strong}>{site.name}</Text>
+                    <Text style={s.body}>{site.address}</Text>
+                  </View>
+                </View>
               </View>
-              <Text style={s.caption}>Это учебная запись. Она не создаёт визит в настоящей клинике.</Text>
+              <Text style={s.advisory}>Это учебная запись. Она не создаёт визит в настоящей клинике.</Text>
               <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || stale, busy: sending }}
                 disabled={busy || stale} onPress={() => void confirm()} testID="patient-confirm"
                 style={({ pressed }) => [s.cta, (busy || stale) && s.disabled, pressed && s.pressed]}>
@@ -370,56 +410,89 @@ export default function Patient({ api }: { api: Api }) {
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#F3F7FA' },
-  content: { paddingHorizontal: 16, paddingBottom: 36, gap: 16 },
+  page: { flex: 1, backgroundColor: canvas },
+  content: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 36, gap: 18 },
   spread: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   section: { gap: 10 },
-  group: { gap: 8 },
+  detail: { gap: 3 },
+  group: { gap: 10 },
   flow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  title: { fontSize: 22, fontWeight: '700', color: ink, flexShrink: 1, letterSpacing: -0.35 },
-  refresh: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 3 },
-  link: { fontSize: 15, fontWeight: '700', color: '#066A66' },
-  tabs: { flexDirection: 'row', backgroundColor: '#E0EAF0', borderRadius: 16, padding: 4, marginTop: -10 },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 7, minHeight: 46, borderRadius: 13 },
-  tabActive: { backgroundColor: ink },
+
+  title: { fontSize: 23, fontWeight: '700', color: ink, flexShrink: 1, letterSpacing: -0.5 },
+  refresh: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12,
+    backgroundColor: '#FFF', borderWidth: 1, borderColor: line, borderRadius: 13 },
+  link: { fontSize: 14, fontWeight: '700', color: '#07665F' },
+  tabs: { flexDirection: 'row', backgroundColor: '#E0ECEB', borderRadius: 16, padding: 4, marginTop: -8 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 7, minHeight: 44, borderRadius: 12 },
+  tabActive: { backgroundColor: deep },
   tabText: { fontSize: 15, fontWeight: '700', textAlign: 'center', color: ink },
-  white: { color: '#FFFFFF' },
-  heading: { fontSize: 19, color: ink, fontWeight: '700', letterSpacing: -0.3 },
-  clinic: { flexGrow: 1, flexBasis: 126, minHeight: 74, padding: 12, gap: 5,
-    backgroundColor: '#FFF', borderRadius: 16, borderColor: line, borderWidth: 1.5 },
-  option: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48,
-    backgroundColor: '#FFF', borderRadius: 14, padding: 10, borderColor: line, borderWidth: 1.5 },
+  white: { color: '#FFF' },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  heading: { fontSize: 18, lineHeight: 24, color: ink, fontWeight: '700', letterSpacing: -0.3, flexShrink: 1 },
+  number: { minWidth: 24, minHeight: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: 5, backgroundColor: '#D0EBE6' },
+  numberText: { fontSize: 13, fontWeight: '700', color: '#07574F', fontVariant: ['tabular-nums'] },
+  clinic: { flexGrow: 1, flexBasis: 126, minHeight: 74, justifyContent: 'center', gap: 5, padding: 11,
+    backgroundColor: '#FFF', borderRadius: 16, borderColor: '#C7DAD8', borderWidth: 1.5 },
+  option: { flexGrow: 1, flexBasis: 126, alignItems: 'center', justifyContent: 'center', minHeight: 48,
+    backgroundColor: '#FFF', borderRadius: 14, padding: 9, borderColor: '#C7DAD8', borderWidth: 1.5 },
   optionText: { color: ink, fontSize: 15, fontWeight: '600', textAlign: 'center' },
-  chosen: { borderColor: teal, backgroundColor: '#E6F7F4' },
-  activeText: { color: '#075D59' },
-  card: { borderColor: line, borderWidth: 1, backgroundColor: '#FFF', padding: 16, borderRadius: 18, gap: 7 },
+  chosen: { borderColor: teal, backgroundColor: '#E1F5F0' },
+  activeText: { color: '#075E56' },
+  card: { borderColor: line, borderWidth: 1, backgroundColor: '#FFF', padding: 16, borderRadius: 18, gap: 9 },
+  hint: { color: muted, fontSize: 14, lineHeight: 20, marginTop: -5 },
+  dayRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  calendar: { width: 18, height: 17, borderWidth: 1.7, borderRadius: 4, marginTop: 2 },
+  binding: { position: 'absolute', top: -4, height: 5, width: 2, borderRadius: 1 },
+  calendarRule: { position: 'absolute', height: 1.5, top: 3.5, left: 0, right: 0 },
+  day: { fontSize: 18, fontWeight: '700', color: ink, flexShrink: 1 },
+  clinician: { color: muted, fontSize: 15, lineHeight: 20, marginTop: -3 },
   time: { minWidth: 86, flexGrow: 1, borderRadius: 12, minHeight: 46, alignItems: 'center',
-    justifyContent: 'center', padding: 10, backgroundColor: '#DCF4EF' },
-  timeText: { fontSize: 17, fontWeight: '700', color: '#055C58', fontVariant: ['tabular-nums'] },
+    justifyContent: 'center', padding: 10, backgroundColor: '#DEF4EF', borderWidth: 1, borderColor: '#B7E1D8' },
+  timeText: { fontSize: 17, fontWeight: '700', color: '#065B53', fontVariant: ['tabular-nums'] },
+
+  reviewCard: { borderRadius: 18, backgroundColor: '#FFF', overflow: 'hidden' },
+  reviewHeader: { flexDirection: 'row', alignItems: 'center', padding: 18, backgroundColor: deep, gap: 12 },
+  reviewDate: { fontSize: 24, fontWeight: '700', color: '#FFF', flexShrink: 1, letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'] },
+  reviewDetails: { padding: 17, gap: 14, borderColor: line, borderWidth: 1, borderTopWidth: 0,
+    borderBottomLeftRadius: 18, borderBottomRightRadius: 18 },
+  divider: { height: 1, backgroundColor: line },
+  advisory: { color: '#78490F', backgroundColor: '#FFF4DC', fontSize: 14, lineHeight: 20, padding: 13,
+    borderRadius: 13, overflow: 'hidden' },
   cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     minHeight: 54, backgroundColor: teal, borderRadius: 16, padding: 14, marginTop: 6 },
   ctaText: { color: '#FFF', textAlign: 'center', fontSize: 17, fontWeight: '700', flexShrink: 1 },
   back: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  divider: { height: 1, marginVertical: 7, backgroundColor: line },
-  date: { fontSize: 21, fontWeight: '700', color: '#076861', flexShrink: 1 },
+  message: { padding: 15, borderRadius: 17, backgroundColor: deep, flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  seal: { backgroundColor: '#AAEFDC', marginTop: 1, width: 24, height: 24, borderRadius: 12,
+    alignItems: 'center', justifyContent: 'center' },
+  tick: { width: 11, height: 6, marginTop: -2, borderLeftWidth: 2, borderBottomWidth: 2,
+    borderColor: deep, transform: [{ rotate: '-45deg' }] },
+  receipt: { flex: 1, color: '#FFF', fontWeight: '600', fontSize: 15, lineHeight: 22 },
+  warning: { backgroundColor: '#FFF1DB' },
+  error: { flex: 1, color: '#78440B', fontSize: 15, lineHeight: 21, fontWeight: '600' },
+
+  visitHeader: { borderBottomWidth: 1, borderBottomColor: line, paddingBottom: 11 },
+  date: { fontSize: 20, fontWeight: '700', color: deep, letterSpacing: -0.3, flexShrink: 1, fontVariant: ['tabular-nums'] },
   strong: { fontSize: 16, fontWeight: '700', color: ink },
   body: { fontSize: 16, lineHeight: 22, color: ink },
   caption: { color: muted, fontSize: 14, lineHeight: 20 },
-  id: { color: muted, fontSize: 13, flexShrink: 1 },
-  message: { padding: 14, borderRadius: 14, backgroundColor: '#DDF5EE' },
-  warning: { backgroundColor: '#FFF1DB' },
-  error: { color: '#78440B', fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  published: { backgroundColor: '#EBF8F5', padding: 12, borderRadius: 12, gap: 6, marginTop: 4 },
-  path: { marginTop: 6, gap: 6 },
-  pathTitle: { color: muted, fontWeight: '600', fontSize: 13 },
-  steps: { flexDirection: 'row', gap: 5 },
-  step: { flex: 1, gap: 4 },
-  line: { height: 4, borderRadius: 2, backgroundColor: '#DCE7EF' },
+  id: { color: '#22535B', fontSize: 13, fontWeight: '600', flexShrink: 1, backgroundColor: '#EAF3F3',
+    borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, overflow: 'hidden', fontVariant: ['tabular-nums'] },
+  published: { backgroundColor: '#E6F7F2', padding: 14, borderRadius: 14, gap: 8, marginTop: 4,
+    borderWidth: 1, borderColor: '#C0E7DE' },
+  path: { marginTop: 6, gap: 7 },
+  pathTitle: { color: ink, fontWeight: '700', fontSize: 14 },
+  steps: { flexDirection: 'row', gap: 6 },
+  step: { flex: 1, gap: 5 },
+  line: { height: 5, borderRadius: 3, backgroundColor: '#DCE7E7' },
   done: { backgroundColor: teal },
   stage: { color: muted, fontSize: 13, fontWeight: '600' },
-  resultTitle: { color: '#07635F', fontWeight: '700', fontSize: 15 },
+  resultTitle: { color: '#075B53', fontWeight: '700', fontSize: 16 },
   result: { color: ink, fontSize: 16, lineHeight: 23 },
+  disclosure: { color: '#3A5F60', fontSize: 13, lineHeight: 19, borderTopWidth: 1,
+    borderTopColor: '#B6DAD3', paddingTop: 8 },
   pressed: { opacity: 0.74 },
-  disabled: { opacity: 0.52 },
+  disabled: { opacity: 0.58 },
 });
-
