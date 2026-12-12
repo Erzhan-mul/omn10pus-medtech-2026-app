@@ -5,7 +5,8 @@ import { publishedNote } from '../visit-status';
 import { palette as p } from './theme';
 import { Text } from './typography';
 
-// Both roles read the same human-readable note; old, free-form notes remain intact.
+// Keep the original wire format for existing drafts. Publication is not proof
+// that a visit has happened, so the UI uses neutral language in both roles.
 const summaryLabel = 'Итог: ';
 const nextLabel = '\nСледующий шаг: ';
 export type Protocol = { summary: string; next: string };
@@ -35,12 +36,12 @@ export function providerLine(item: Appointment) {
   return 'Филиал «' + branch + '» · ' + doctor;
 }
 
-export function ProtocolFields({ note, sample = false }: { note: string; sample?: boolean }) {
+export function ProtocolFields({ note, hideLabel = false }: { note: string; hideLabel?: boolean }) {
   const { summary, next } = readProtocol(note);
   return (
     <View style={s.fields}>
       <View style={s.field}>
-        {!sample && <Text style={s.label}>Итог визита</Text>}
+        {!hideLabel && <Text style={s.label}>Заметка врача</Text>}
         <Text selectable style={s.text}>{summary}</Text>
       </View>
       {!!next && <View style={s.field}>
@@ -59,7 +60,7 @@ export function PublishedDocument({ item, testID }: { item: Appointment; testID:
   return (
     <View style={s.entry} testID={testID}>
       <View style={s.header}>
-        <Text style={[s.kicker, sample && s.sample]}>{sample ? 'Образец из истории' : 'Заметка врача'}</Text>
+        <Text style={[s.kicker, sample && s.sample]}>{sample ? 'Образец из истории' : 'Опубликовано'}</Text>
         <Text style={s.reference} selectable>№ {visitReference(item.id)}</Text>
       </View>
       <View style={s.field}>
@@ -68,7 +69,7 @@ export function PublishedDocument({ item, testID }: { item: Appointment; testID:
         <Text style={s.provider}>{providerLine(item)}</Text>
       </View>
       <View style={s.line} />
-      <ProtocolFields note={note} sample={sample} />
+      <ProtocolFields note={note} hideLabel={sample} />
     </View>
   );
 }

@@ -11,7 +11,7 @@ import { formatProtocol, isSample, ProtocolFields, providerLine, PublishedDocume
 import { palette as p, shape } from './theme';
 
 const labels = { booked: 'Запись', draft: 'Черновик', published: 'Опубликовано' } as const;
-const example = { summary: 'Уточнили время и филиал.', next: 'Проверить номер визита в разделе «Мои приёмы».' };
+const example = { summary: 'Уточнили время и филиал.', next: 'Сверить номер визита.' };
 const limit = 2000;
 
 // Only earlier, already-due documents from this patient and clinic. Use the
@@ -284,7 +284,7 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
   const note = formatProtocol(protocol);
   const invalid = note.length > limit ? 'Сократите текст: превышен общий лимит в 2 000 знаков.'
     : /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note) ? 'Удалите из текста служебные символы.'
-    : !protocol.summary.trim() && protocol.next.trim() ? 'Сначала заполните итог визита.' : '';
+    : !protocol.summary.trim() && protocol.next.trim() ? 'Сначала напишите заметку врача.' : '';
   const [dialog, setDialog] = useState<'publish' | 'discard' | null>(null);
   const [saving, setSaving] = useState(false);
   const [needsCheck, setNeedsCheck] = useState(false);
@@ -380,12 +380,12 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
           </View>
           {published ? (
             <>
-              <ProtocolFields note={publishedNote(visit) || 'Текст недоступен'} sample={isSample(visit)} />
+              <ProtocolFields note={publishedNote(visit) || 'Текст недоступен'} hideLabel={isSample(visit)} />
               {isSample(visit) ? <Text style={s.noticeText}>Готовый образец. Для нового протокола откройте запись пациента в журнале.</Text>
                 : <>
                   <Text style={s.success} accessibilityLiveRegion="polite">Опубликовано для демопациента. Редактирование закрыто.</Text>
                   <Text style={s.caption} testID="doctor-handoff">
-                    В роли пациента откройте «Приёмы» → «Документы». Номер записи: {visitReference(visit.id)}.
+                    В роли пациента откройте «Документы». Номер записи: {visitReference(visit.id)}.
                   </Text>
                 </>}
             </>
@@ -394,7 +394,7 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
               <View style={s.group}>
                 <Text style={s.caption}>Не вводите личные или медицинские данные.</Text>
                 <View style={[s.template, s.row]}>
-                  <Text style={s.subheading}>Итог визита</Text>
+                  <Text style={s.subheading}>Заметка врача</Text>
                   {!note && <Pressable testID="doctor-example" accessibilityRole="button"
                     disabled={saving || needsCheck} onPress={() => setProtocol(example)}
                     style={({ pressed }) => [s.template, pressed && s.pressed]}>
@@ -402,7 +402,7 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
                   </Pressable>}
                 </View>
                 <TextInput
-                  testID="doctor-note" accessibilityLabel="Итог визита"
+                  testID="doctor-note" accessibilityLabel="Заметка врача"
                   multiline maxLength={limit} textAlignVertical="top" editable={!saving && !needsCheck}
                   value={protocol.summary} onChangeText={summary => { setProtocol(p => ({ ...p, summary })); setError(''); }}
                   placeholder="Что уточнили по записи?" placeholderTextColor={p.muted} selectionColor={p.doctor}
@@ -426,7 +426,7 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
               <View style={s.row}>
                 <Text accessibilityLiveRegion="polite"
                   style={[s.caption, s.shrink, s.stateLabel, (needsCheck || dirty) && s.unsaved, ready && !needsCheck && s.saved]}>
-                  {needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : ready ? 'Черновик сохранён' : 'Итог обязателен'}
+                  {needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : ready ? 'Черновик сохранён' : 'Заметка обязательна'}
                 </Text>
                 <Text style={s.counter}>{note.length}/{limit}</Text>
               </View>

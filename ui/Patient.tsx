@@ -6,7 +6,7 @@ import {
 import { Text } from './typography';
 import { StudioHeader } from './StudioBackdrop';
 import { PatientNav } from './PatientNav';
-import { isSample, PublishedDocument } from './Protocol';
+import { isSample, ProtocolFields, PublishedDocument } from './Protocol';
 import { palette as p, shape } from './theme';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
 import {
@@ -18,7 +18,7 @@ type Screen = 'home' | 'schedule' | 'visits' | 'profile' | 'review';
 const titles: Record<Screen, string> = {
   home: 'Главная', schedule: 'Запись на приём', visits: 'Мои приёмы', profile: 'Профиль', review: 'Проверьте запись',
 };
-type Notice = { kind: 'ok' | 'error'; text: string };
+type Notice = { kind: 'ok'; text: string; visitId: string } | { kind: 'error'; text: string };
 
 // The calendar must keep the clinic's day even when the phone is abroad.
 const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
@@ -73,8 +73,8 @@ function CalendarMark() {
 function Path({ period, ready }: { period: Period; ready: boolean }) {
   const steps = [
     { label: 'Учебная запись подтверждена', done: true },
-    { label: timingText[period], done: false },
-    { label: ready ? 'Заметка опубликована' : 'Опубликованных заметок пока нет', done: ready },
+    { label: period === 'upcoming' ? 'Приём запланирован · UTC+5' : timingText[period], done: false },
+    { label: ready ? 'Заметка опубликована' : 'Заметки врача пока нет', done: ready },
   ];
   return (
     <View style={s.path} accessible accessibilityLabel={'Путь визита: ' + steps.map(x => x.label).join('. ')}>
@@ -95,26 +95,35 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
   );
 }
 
-function Documents({ visits, busy }: { visits: Appointment[]; busy: boolean }) {
+function Documents({ visits, busy, compact = false }: { visits: Appointment[]; busy: boolean; compact?: boolean }) {
   const [section, setSection] = useState<'sample' | 'notes' | null>(null);
   const published = visits.filter(v => publishedNote(v) !== null);
   const sample = published.find(isSample);
   const notes = published.filter(v => !isSample(v));
   if (!published.length) return null;
+  const sourceLabel = notes.length ? 'От врача: ' + notes.length : 'Образец';
   const showSample = !!sample && (section === 'sample' || !notes.length);
   const close = () => setSection(null);
   return (
     <>
       <Pressable testID="patient-documents" accessibilityRole="button" disabled={busy}
+        accessibilityLabel={compact ? 'Документы. ' + (notes.length ? 'Заметок врача: ' + notes.length : 'Образец из истории') : undefined}
         accessibilityHint="Открыть опубликованные документы выбранного филиала"
-        style={({ pressed }) => [s.documentsLink, pressed && s.pressed]}
+        style={({ pressed }) => [s.documentsLink, compact && s.compactDocuments, pressed && s.pressed]}
         onPress={() => setSection(notes.length ? 'notes' : 'sample')}>
         <View style={s.paper} accessible={false}>
           <View style={s.paperLine} /><View style={[s.paperLine, s.shortLine]} />
         </View>
-        <Text style={[s.strong, s.grow]}>Документы</Text>
-        <Text style={s.documentCount}>{notes.length ? 'От врача: ' + notes.length : 'Образец'}</Text>
-        <View style={s.chevron} accessible={false} />
+        {compact ? (
+          <View style={s.documentStack}>
+            <Text style={s.compactLink}>Документы</Text>
+            <Text style={s.documentCount}>{sourceLabel}</Text>
+          </View>
+        ) : <>
+          <Text style={[s.strong, s.grow]}>Документы</Text>
+          <Text style={s.documentCount}>{sourceLabel}</Text>
+          <View style={s.chevron} accessible={false} />
+        </>}
       </Pressable>
       {section !== null && (
         <Modal transparent animationType="fade" onRequestClose={close}>
@@ -160,7 +169,9 @@ function Documents({ visits, busy }: { visits: Appointment[]; busy: boolean }) {
   );
 }
 
-function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; period: Period }) {
+function VisitCard({ item, site, period, receipt }: {
+  item: Appointment; site: Clinic; period: Period; receipt?: string;
+}) {
   const note = publishedNote(item);
   const reference = visitReference(item.id);
   const [expanded, setExpanded] = useState(true);
@@ -168,7 +179,7 @@ function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; pe
     : period === 'upcoming' ? 'Заметка к предстоящему приёму'
     : period === 'past' ? 'Заметка из истории' : 'Заметка врача';
   return (
-    <View style={s.card} testID={'patient-visit-' + item.id}>
+    <View style={[s.card, s.visitCard]} testID={'patient-visit-' + item.id}>
       <View style={[s.spread, s.visitHeader]}>
         <Text style={s.date}>{period === 'undated' ? 'Время не уточнено' : item.slotLabel}</Text>
         <Text style={s.id} selectable accessibilityLabel={'Запись номер ' + reference + ', филиал ' + site.name}>
@@ -176,11 +187,17 @@ function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; pe
         </Text>
       </View>
       <View style={s.detail}>
-        <Text style={s.strong}>{item.serviceName}</Text>
-        <Text style={s.body}>{item.doctorName}</Text>
-        <Text style={s.caption}><Text style={s.branch}>{site.name}</Text> · {site.address}</Text>
+        <Text style={s.strong}>{item.serviceName} <Text style={s.provider}>· {item.doctorName}</Text></Text>
+        <Text style={s.caption}><Text style={s.branch}>{site.name.replace(/ · демо$/, '')}</Text> · {site.address}</Text>
       </View>
       <Path period={period} ready={!!note} />
+      {receipt && (
+        <View style={s.confirmation} testID="patient-receipt" accessible accessibilityRole="alert"
+          accessibilityLiveRegion="polite" accessibilityLabel={receipt}>
+          {/* The first receipt line (time and reference) is already the card header. */}
+          <Text style={s.confirmationText}>{receipt.slice(receipt.indexOf('\n') + 1)}</Text>
+        </View>
+      )}
       {note ? (
         <View style={s.published}>
           <Pressable testID={'patient-toggle-note-' + item.id} accessibilityRole="button"
@@ -190,10 +207,10 @@ function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; pe
             <Text style={s.resultTitle}>{noteTitle}</Text>
             <Text style={s.link}>{expanded ? 'Скрыть' : 'Открыть'}</Text>
           </Pressable>
-          {expanded && <Text style={s.result} selectable>{note}</Text>}
+          {expanded && <ProtocolFields note={note} hideLabel />}
           <Text style={s.disclosure}>Демо · без отправки в MyDoc</Text>
         </View>
-      ) : (
+      ) : !receipt && (
         <Text style={s.next}>
           {period === 'upcoming' ? 'Сверьте время и адрес филиала. Заметка появится здесь после публикации.'
             : period === 'past' ? 'Нажмите «Обновить», чтобы проверить, появилась ли заметка.'
@@ -224,7 +241,9 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
   const [slotId, setSlot] = useState('');
   const [dayId, setDay] = useState('');
   const [conflict, setConflict] = useState<Selection | null>(null);
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const short = height < 770 || width < 376;
+  const tiny = height < 640;
   const [refreshing, setRefreshing] = useState(true);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -318,6 +337,12 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
       })[0] : undefined;
   const mine = data && site ? visits.filter(v => belongsTo(v, site, data)) : [];
   const { upcoming, past, undated } = groupVisits(mine, asOf);
+  // Pin only the exact acknowledged row for the lifetime of its receipt.
+  // Keep the chronological list intact for the home screen and expiry timer.
+  const showingVisits = screen === 'visits';
+  const compactFilters = showingVisits || short;
+  const confirmed = showingVisits && notice?.kind === 'ok' ? upcoming.find(v => v.id === notice.visitId) : undefined;
+  const displayUpcoming = confirmed ? [confirmed, ...upcoming.filter(v => v.id !== confirmed.id)] : upcoming;
   const nextStart = upcoming[0]?.startsAt;
   useEffect(() => {
     if ((screen !== 'visits' && screen !== 'home') || !nextStart) return;
@@ -355,7 +380,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
         throw new Error('unexpected booking response');
       }
       setReceipts(previous => [{ choice, appointment }, ...previous]);
-      result = { kind: 'ok', text: demoBookingReceipt(api.demoMode, appointment) };
+      result = { kind: 'ok', visitId: appointment.id, text: demoBookingReceipt(api.demoMode, appointment) };
     } catch (error) {
       if (n !== request.current) return;
       // A lost response is ambiguous: reconcile by reading, never replay the POST.
@@ -381,21 +406,30 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
     void refresh(result);
   }
 
+  const refreshButton = (
+    <Pressable accessibilityRole="button" accessibilityLabel="Обновить данные"
+      accessibilityState={{ disabled: busy, busy: refreshing }} disabled={busy}
+      testID="patient-refresh" onPress={() => void refresh()} style={({pressed}) => [s.refreshIcon, pressed && s.pressed]}>
+      {refreshing ? <ActivityIndicator size="small" color={p.patient} /> : (
+        <View style={s.refreshCircle} accessible={false}><View style={s.refreshArrow} /></View>
+      )}
+    </Pressable>
+  );
+
   return (
     <>
-      <ScrollView ref={scroll} style={s.page} contentContainerStyle={[s.content, width < 370 && s.narrow]}
+      <ScrollView ref={scroll} style={s.page} contentContainerStyle={[s.content, width < 370 && s.narrow, showingVisits && s.visits, short && s.shortPage]}
         refreshControl={<RefreshControl refreshing={refreshing && !!data} tintColor={p.patient}
           enabled={!sending} onRefresh={() => void refresh()} />}>
-        <StudioHeader role="patient" title={titles[screen]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Обновить данные"
-            accessibilityState={{ disabled: busy, busy: refreshing }} disabled={busy}
-            testID="patient-refresh" onPress={() => void refresh()} style={({pressed}) => [s.refreshIcon, pressed && s.pressed]}>
-            {refreshing ? <ActivityIndicator size="small" color={p.patient} /> : (
-              <View style={s.refreshCircle} accessible={false}><View style={s.refreshArrow} /></View>
-            )}
-          </Pressable>
-        </StudioHeader>
-        {notice && (
+        {tiny ? (
+          <View style={s.slimHeader}>
+            <Text accessibilityRole="header" style={s.slimTitle}>{titles[screen]}</Text>
+            {refreshButton}
+          </View>
+        ) : (
+          <StudioHeader role="patient" title={titles[screen]}>{refreshButton}</StudioHeader>
+        )}
+        {notice && !confirmed && (
           <View accessibilityRole="alert" accessibilityLiveRegion="polite"
             style={[s.message, notice.kind === 'error' && s.failure]}>
             {notice.kind === 'ok' && (
@@ -436,11 +470,11 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
         {screen === 'home' && site && (
           <View style={s.home} testID="patient-home">
             <View style={s.reviewCard}>
-              <View style={s.reviewHeader}>
+              <View style={[s.reviewHeader, short && s.shortReview]}>
                 <CalendarMark />
                 <Text style={s.reviewDate}>Ближайший приём</Text>
               </View>
-              <View style={s.reviewDetails}>
+              <View style={[s.reviewDetails, short && s.shortReview]}>
                 {upcoming[0] ? (
                   <View style={s.detail}>
                     <Text style={s.date}>{upcoming[0].slotLabel}</Text>
@@ -515,14 +549,19 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
             </Pressable>
           </View>
         )}
-        {site && (screen === 'schedule' || screen === 'visits') && (
-          <View style={s.section}>
-            <Heading step={screen === 'schedule' ? 1 : undefined}>Филиал</Heading>
+        {site && (screen === 'schedule' || showingVisits) && (
+          <View style={[s.section, short && s.shortSection]}>
+            {!showingVisits && (
+              <View style={s.spread}>
+                <Heading step={1}>Филиал</Heading>
+                {short && <Text style={s.caption}>{site.address}</Text>}
+              </View>
+            )}
             <View style={s.flow}>
               {sites.map(c => {
                 const active = site.id === c.id;
                 return (
-                  <Pressable key={c.id} accessibilityRole="radio" accessibilityState={{ checked: active }}
+                  <Pressable key={c.id} accessibilityRole="radio" aria-checked={active} accessibilityState={{ checked: active }}
                     accessibilityLabel={c.name + ', ' + c.address} testID={'patient-clinic-' + c.id}
                     disabled={busy}
                     onPress={() => {
@@ -531,43 +570,48 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                       if (!stale) setNotice(null);
                       void refresh();
                     }}
-                    style={({ pressed }) => [s.clinic, active && s.chosen, pressed && s.pressed]}>
-                    <View style={s.branchLine}>
-                      <Text style={[s.strong, s.grow, active && s.selectedText]}>{c.name.replace(/ · демо$/, '')}</Text>
-                      <View style={[s.radio, active && s.radioActive]} accessible={false}>
-                        {active && <View style={s.radioDot} />}
+                    style={({ pressed }) => [compactFilters ? s.filter : s.clinic, active && s.chosen, pressed && s.pressed]}>
+                    {compactFilters ? (
+                      <Text style={[s.filterName, active && s.selectedText]}>{c.name.replace(/ · демо$/, '')}</Text>
+                    ) : <>
+                      <View style={s.branchLine}>
+                        <Text style={[s.strong, s.grow, active && s.selectedText]}>{c.name.replace(/ · демо$/, '')}</Text>
+                        <View style={[s.radio, active && s.radioActive]} accessible={false}>
+                          {active && <View style={s.radioDot} />}
+                        </View>
                       </View>
-                    </View>
-                    <Text style={s.caption}>{c.address}</Text>
+                      <Text style={s.caption}>{c.address}</Text>
+                    </>}
                   </Pressable>
                 );
               })}
+              {compactFilters && <Documents key={site.id} visits={mine} busy={busy} compact />}
             </View>
-            <Documents key={site.id} visits={mine} busy={busy} />
+            {!compactFilters && <Documents key={site.id} visits={mine} busy={busy} />}
           </View>
         )}
         {site && screen === 'schedule' && (
           <>
-            <View style={s.section}>
+            <View style={[s.section, short && s.shortSection]}>
               <Heading step={2}>Услуга</Heading>
               <View style={s.flow}>
                 {services.map(v => (
                   <Pressable key={v.id} accessibilityRole="radio"
-                    accessibilityState={{ checked: service?.id === v.id }} testID={'patient-service-' + v.id}
+                    aria-checked={service?.id === v.id} accessibilityState={{ checked: service?.id === v.id }} testID={'patient-service-' + v.id}
                     disabled={sending}
                     onPress={() => { setService(v.id); setSlot(''); setDay(''); setConflict(null); if (!stale) setNotice(null); }}
-                    style={({ pressed }) => [s.option, service?.id === v.id && s.chosen, pressed && s.pressed]}>
-                    <View style={[s.radio, service?.id === v.id && s.radioActive]} accessible={false}>
+                    style={({ pressed }) => [s.option, short && s.shortOption, service?.id === v.id && s.chosen, pressed && s.pressed]}>
+                    {!short && <View style={[s.radio, service?.id === v.id && s.radioActive]} accessible={false}>
                       {service?.id === v.id && <View style={s.radioDot} />}
-                    </View>
-                    <Text style={[s.optionText, service?.id === v.id && s.selectedText]}>{v.name}</Text>
+                    </View>}
+                    <Text style={[s.optionText, short && s.shortOptionText, service?.id === v.id && s.selectedText]}>{v.name}</Text>
                   </Pressable>
                 ))}
               </View>
               {!services.length && <Text style={s.body}>Для этого филиала нет расписания.</Text>}
             </View>
             {!!service && (
-              <View style={s.section}>
+              <View style={[s.section, short && s.shortSection]}>
                 <View style={s.spread}>
                   <Heading step={3}>Дата и время</Heading>
                   <Text style={s.caption}>UTC+5</Text>
@@ -580,11 +624,11 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                         const active = currentDay[0] === day;
                         const label = group[0].label.split('·')[0].trim() || day;
                         return (
-                          <Pressable key={day} accessibilityRole="radio" accessibilityState={{ checked: active }}
+                          <Pressable key={day} accessibilityRole="radio" aria-checked={active} accessibilityState={{ checked: active }}
                             disabled={sending} testID={'patient-day-' + day}
                             accessibilityLabel={dateBadge(day) + ', ' + label}
                             onPress={() => setDay(day)}
-                            style={({pressed}) => [s.day, active && s.dayActive, pressed && s.pressed]}>
+                            style={({pressed}) => [s.day, short && s.shortDay, active && s.dayActive, pressed && s.pressed]}>
                             <Text style={[s.weekday, active && s.white]}>{dateBadge(day)}</Text>
                             <Text style={[s.dayNumber, active && s.white]}>{label}</Text>
                           </Pressable>
@@ -597,7 +641,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                           accessibilityLabel={slot.doctorName + ', ' + slot.label}
                           accessibilityHint="Открыть подтверждение записи" testID={'patient-slot-' + slot.id}
                           onPress={() => chooseTime(slot)}
-                          style={({pressed}) => [s.time, index > 0 && s.separator,
+                          style={({pressed}) => [s.time, short && s.shortTime, index > 0 && s.separator,
                             (busy || stale) && s.disabled, pressed && s.selectedRow]}>
                           <Text style={s.timeText}>{slot.startsAt.slice(11, 16)}</Text>
                           <Text style={s.clinician}>{slot.doctorName}</Text>
@@ -612,15 +656,15 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
           </>
         )}
         {review && (
-          <View style={s.section}>
+          <View style={[s.section, short && s.shortSection]}>
             {selected && site && service ? (
               <>
                 <View style={s.reviewCard}>
-                  <View style={s.reviewHeader}>
+                  <View style={[s.reviewHeader, short && s.shortReview]}>
                     <CalendarMark />
                     <Text style={s.reviewDate}>{selected.label}</Text>
                   </View>
-                  <View style={s.reviewDetails}>
+                  <View style={[s.reviewDetails, short && s.shortReview]}>
                     <View style={s.detail}>
                       <Text style={s.caption}>Услуга и врач</Text>
                       <Text style={s.strong}>{service.name}</Text>
@@ -679,7 +723,8 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                   </Pressable>
                 </View>
               )}
-              {upcoming.map(v => <VisitCard key={v.id} item={v} site={site} period="upcoming" />)}
+              {displayUpcoming.map(v => <VisitCard key={v.id} item={v} site={site} period="upcoming"
+                receipt={confirmed?.id === v.id ? notice?.text : undefined} />)}
             </View>
             {!!undated.length && (
               <View style={s.section} testID="patient-undated">
@@ -693,7 +738,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
               {past.map(v => <VisitCard key={v.id} item={v} site={site} period="past" />)}
             </View>
             {(site.bonusPoints != null || site.balanceDueKzt != null) && (
-              <View style={s.section}>
+              <View style={[s.section, short && s.shortSection]}>
                 <Heading>Расчёты · {site.name}</Heading>
                 <View style={s.card}>
                   {site.bonusPoints != null && (
@@ -721,6 +766,19 @@ const s = StyleSheet.create({
   content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 20,
     paddingTop: 12, paddingBottom: 34, gap: 16 },
   narrow: { paddingHorizontal: 14 },
+  visits: { gap: 12 },
+  shortPage: { paddingTop: 6, gap: 9 },
+  shortSection: { gap: 6 },
+  slimHeader: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  slimTitle: { flex: 1, color: p.heading, fontSize: 22, lineHeight: 27, fontWeight: '700', letterSpacing: -0.6 },
+  shortOption: { minHeight: 48, flexBasis: 138, paddingHorizontal: 6, paddingVertical: 4, justifyContent: 'center' },
+  shortOptionText: { textAlign: 'center', fontSize: 14, lineHeight: 19 },
+  shortDay: { minHeight: 52, paddingVertical: 4 },
+  shortTime: { minHeight: 52 },
+  shortReview: { padding: 12, gap: 8 },
+  filter: { flexBasis: 66, flexGrow: 1, padding: 6, minHeight: 48, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: p.surface, borderRadius: shape.button, borderWidth: 1.5, borderColor: p.line },
+  filterName: { color: p.heading, fontSize: 15, lineHeight: 21, fontWeight: '600', textAlign: 'center' },
   spread: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   section: { gap: 10 },
   detail: { gap: 3 },
@@ -815,6 +873,10 @@ const s = StyleSheet.create({
   error: { flex: 1, color: p.error, fontSize: 15, lineHeight: 22, fontWeight: '600' },
 
   visitHeader: { borderBottomWidth: 1, borderBottomColor: p.line, paddingBottom: 10 },
+  visitCard: { gap: 8, paddingVertical: 14 },
+  provider: { color: p.muted, fontWeight: '400', fontSize: 14, lineHeight: 21 },
+  confirmation: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: shape.input, backgroundColor: p.successTint },
+  confirmationText: { fontSize: 13, fontWeight: '500', color: p.success, lineHeight: 19 },
   date: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: p.heading, letterSpacing: -0.3,
     flexShrink: 1, fontVariant: ['tabular-nums'] },
   strong: { fontSize: 16, lineHeight: 21, fontWeight: '600', color: p.heading },
@@ -827,6 +889,9 @@ const s = StyleSheet.create({
   documentsLink: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10,
     backgroundColor: p.surface, borderWidth: 1, borderColor: p.line, borderRadius: shape.button,
     paddingVertical: 10, paddingHorizontal: 14 },
+  compactDocuments: { minHeight: 48, flexGrow: 1, flexBasis: 138, gap: 8, justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 4 },
+  documentStack: { flexShrink: 1 },
+  compactLink: { color: p.patient, fontWeight: '600', fontSize: 14, lineHeight: 19 },
   paper: { width: 16, height: 20, borderColor: p.patient, borderRadius: 4, borderWidth: 1.5,
     paddingHorizontal: 2.5, gap: 3, justifyContent: 'center' },
   paperLine: { height: 1.5, backgroundColor: p.patient, borderRadius: 1 },
@@ -864,7 +929,6 @@ const s = StyleSheet.create({
     justifyContent: 'space-between', paddingVertical: 6, gap: 8 },
   resultTitle: { color: p.success, fontWeight: '600', fontSize: 16, lineHeight: 21,
     flexGrow: 1, flexBasis: 136, flexShrink: 1 },
-  result: { color: p.body, fontSize: 15, lineHeight: 22 },
   disclosure: { color: p.muted, fontSize: 13, lineHeight: 19, borderTopWidth: 1,
     borderTopColor: p.line, paddingTop: 8 },
   pressed: { opacity: 0.74 },
