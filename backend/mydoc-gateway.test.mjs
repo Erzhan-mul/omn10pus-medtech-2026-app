@@ -108,6 +108,31 @@ test('no slots and no available dates are valid; mismatched identity or window f
   }
 });
 
+test('selected date and optional date_ts agree at UTC+5 midnight even without datetime', async () => {
+  const read = data => reader(async () => Response.json(envelope(data)));
+  const midnight = 1797447600; // 2026-12-16T19:00:00Z = 2026-12-17T00:00:00+05:00
+  const auto = { ...valid, date: undefined };
+  for (const query of [valid, auto]) {
+    assert.deepEqual(await read({ ...available, date_ts: midnight }).availability(query), available);
+    for (const date_ts of [midnight - 86400, midnight + 86400, midnight + 1, midnight + 18000,
+      midnight * 1000, String(midnight), midnight + 0.5, false, null]) {
+      await assert.rejects(read({ ...available, date_ts }).availability(query), fails('invalid'));
+    }
+  }
+  // §21.1 examples contradict the field definition: in UTC+5 the Oct 27
+  // sample points to Oct 29 00:00; the Dec 31 sample points to 02:00.
+  for (const [date, date_ts] of [['2026-10-27', 1793214000], ['2026-12-31', 1798664400]]) {
+    const sample = { ...available, date, date_ts, available_dates: [date] };
+    await assert.rejects(read(sample).availability({ ...valid, date }), fails('invalid'));
+  }
+  const none = { ...available, slots: [], date: null, min_duration: null, available_dates: [] };
+  assert.deepEqual(await read({ ...none, date_ts: null }).availability(auto), none);
+  await assert.rejects(read({ ...none, date_ts: midnight }).availability(auto), fails('invalid'));
+  const empty = { ...available, slots: [], available_dates: ['2026-12-18'] };
+  assert.deepEqual(await read({ ...empty, date_ts: midnight }).availability(valid), empty);
+  await assert.rejects(read({ ...empty, date_ts: midnight + 86400 }).availability(valid), fails('invalid'));
+});
+
 test('never forwards upstream messages; malformed envelopes, wrong media, huge bodies and redirects rejected once', async () => {
   for (const [factory, code] of [
     [() => Response.json({ IsSuccess: false, Error: 'private', Data: [] }), 'rejected'],

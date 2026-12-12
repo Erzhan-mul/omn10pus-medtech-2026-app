@@ -9,11 +9,12 @@ const fixture = Object.freeze({
   branchId:190001, masterId:190002, serviceIds:[190003], date:'2030-08-22',
   time:'12:10', countryId:190004, sourceId:190005, syntheticPatientId:190006, expectedDurationSeconds:1200,
 });
-const success = {id:190007,day:fixture.date,time_from:fixture.time,master_id:fixture.masterId,
+const success = {id:190007,day:fixture.date,time_from:fixture.time,time_to:'12:30',master_id:fixture.masterId,
   patient_id:fixture.syntheticPatientId,is_new_patient:false,duration:1200,token:'discard-this'};
 const entry = {id:190007,branch_id:fixture.branchId,master_id:fixture.masterId,
   patient_id:fixture.syntheticPatientId, rec_status:1, day:Date.parse(fixture.date+'T00:00:00+05:00')/1000,
   timefrom:Date.parse(fixture.date+'T12:10:00+05:00')/1000,
+  timeto:Date.parse(fixture.date+'T12:30:00+05:00')/1000,
   details:[{service_id:190003,detail_status:1}],token:'discard-this-too'};
 const available = {date:fixture.date,master_id:fixture.masterId,service_ids:[190003],min_duration:1200,
   slots:[{from_time:'12:10',from:43800,to:45000}]};
@@ -22,7 +23,7 @@ function setup(options={}) {
   const calls=[];
   const set=new Set();
   const dependencies={
-    approved:true,fixture,
+    permit:{id:'synthetic-permit-01',fixture},
     pace:{run:async fn=>fn()},
     claims:{take:async k=>{if(set.has(k))return false;set.add(k);return true}},
     readAvailability:async()=>available,
@@ -37,8 +38,8 @@ function setup(options={}) {
 }
 test('disabled by default; fixture cannot contain arbitrary identity or an invalid date',()=>{
   assert.throws(()=>proof(),{code:'TEST_BOOKING_NOT_APPROVED'});
-  assert.throws(()=>proof({approved:true,fixture:{...fixture,phone:'external'}}),{code:'INVALID_SYNTHETIC_FIXTURE'});
-  assert.throws(()=>proof({approved:true,fixture:{...fixture,date:'2030-02-31'}}),{code:'INVALID_SYNTHETIC_FIXTURE'});
+  assert.throws(()=>proof({permit:{id:'synthetic-permit-01',fixture:{...fixture,phone:'external'}}}),{code:'INVALID_SYNTHETIC_FIXTURE'});
+  assert.throws(()=>proof({permit:{id:'synthetic-permit-01',fixture:{...fixture,date:'2030-02-31'}}}),{code:'INVALID_SYNTHETIC_FIXTURE'});
 });
 test('availability → one documented POST → precisely scoped GET journal readback, no private fields',async()=>{
   const p=setup();
@@ -78,7 +79,7 @@ test('a success receipt with wrong patient is not used for another journal looku
   assert.deepEqual(p.calls.map(x=>x.init.method),['POST']);
 });
 test('cross-branch or broad journal response and shifted timestamp are not accepted',async()=>{
-  for(const rows of [[entry,entry],[{...entry,branch_id:999}],[{...entry,timefrom:entry.timefrom+60}]]){
+  for(const rows of [[entry,entry],[{...entry,branch_id:999}],[{...entry,timefrom:entry.timefrom+60}],[{...entry,timeto:entry.timeto+60}]]){
     const p=setup({fetchImpl:async(_u,i)=>i.method==='POST'?ok(success):ok(rows)});
     await assert.rejects(p.run(),{code:'JOURNAL_READBACK_UNCONFIRMED'});
     assert.deepEqual(p.calls.map(x=>x.init.method),['POST','GET']);
@@ -98,4 +99,27 @@ test('filesystem claim is atomic across instances and stores no appointment data
     assert.deepEqual(await readdir(dir),[key]);
     assert.equal(await createLocalBookingClaims(dir).take(key),false);
   } finally {await rm(dir,{recursive:true,force:true});}
+});
+
+test('one permit key is consumed across instances even if someone constructs a different slot fixture',async()=>{
+  const used = new Set();
+  const claims={take:async key=>{if(used.has(key))return false;used.add(key);return true}};
+  const a=setup({claims}); await a.run();
+  const b=setup({claims,permit:{id:'synthetic-permit-01',fixture:{...fixture,time:'12:40'}},
+    readAvailability:async()=>({...available,slots:[{from_time:'12:40',from:45600,to:46800}]})});
+  await assert.rejects(b.run(),{code:'ATTEMPT_ALREADY_CLAIMED'});assert.equal(b.calls.length,0);
+});
+test('contradictory success envelope, wrong end time or incomplete journal is not confirmed',async()=>{
+  for(const bad of [
+    Response.json({IsSuccess:true,Data:success,Error:'disagreement'}),
+    ok({...success,time_to:'12:31'}),
+  ]) {
+    const p=setup({fetchImpl:async()=>bad});
+    await assert.rejects(p.run(),{code:'BOOKING_OUTCOME_UNCONFIRMED'});
+    assert.equal(p.calls.length,1);
+  }
+  const p=setup({fetchImpl:async(_u,i)=>i.method==='POST'?ok(success):Response.json({
+    IsSuccess:true,Data:[entry],Pagination:{TotalCount:2,HasMore:true}
+  })});
+  await assert.rejects(p.run(),{code:'JOURNAL_READBACK_UNCONFIRMED'});
 });

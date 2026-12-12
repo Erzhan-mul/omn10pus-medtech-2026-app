@@ -40,9 +40,12 @@ export function createLocalBookingClaims(directory) {
   });
 }
 
-export function createMyDocBookingProof({ approved, fixture, fetchImpl, pace, claims, readAvailability } = {}) {
+export function createMyDocBookingProof({ permit, fetchImpl, pace, claims, readAvailability } = {}) {
   // The operator must explicitly confirm that this fixture and this operation were approved.
-  if (approved !== true) fail('TEST_BOOKING_NOT_APPROVED');
+  if (!permit || typeof permit.id !== 'string' || !/^[a-zA-Z0-9_-]{12,128}$/.test(permit.id)) {
+    fail('TEST_BOOKING_NOT_APPROVED');
+  }
+  const { fixture } = permit;
   if (!fixture || Object.keys(fixture).length !== FIELDS.length || FIELDS.some(k => !Object.hasOwn(fixture,k)) ||
     !['branchId','masterId','countryId','sourceId','syntheticPatientId'].every(k => isId(fixture[k])) ||
     !Array.isArray(fixture.serviceIds) || !fixture.serviceIds.length || fixture.serviceIds.length > 20 ||
@@ -52,11 +55,15 @@ export function createMyDocBookingProof({ approved, fixture, fetchImpl, pace, cl
   if (typeof fetchImpl !== 'function' || typeof pace?.run !== 'function' || typeof claims?.take !== 'function' ||
       typeof readAvailability !== 'function') fail('SERVER_DEPENDENCY_REQUIRED');
   const f = { ...fixture, serviceIds:[...fixture.serviceIds] };
-  const key = createHash('sha256').update(JSON.stringify([f.branchId,f.masterId,f.date,f.time])).digest('hex');
+  const key = createHash('sha256').update(JSON.stringify(['mydoc-booking-permit-v1',permit.id])).digest('hex');
   // MyDoc booking day and local time are UTC+05:00 according to v1.1.0.
   const startSeconds = Date.parse(f.date+'T'+f.time+':00+05:00') / 1000;
   const daySeconds = Date.parse(f.date+'T00:00:00+05:00') / 1000;
   const slotSeconds = startSeconds - daySeconds;
+  const endSeconds = startSeconds+f.expectedDurationSeconds;
+  if (slotSeconds+f.expectedDurationSeconds > 86400) fail('INVALID_SYNTHETIC_FIXTURE');
+  const endClock = Math.floor((endSeconds-daySeconds)/3600).toString().padStart(2,'0')+':'+
+    (Math.floor((endSeconds-daySeconds)/60)%60).toString().padStart(2,'0');
   const payload = {
     branch_id:f.branchId, master_id:f.masterId, service_ids:f.serviceIds.join(','), day:f.date,
     time_from:f.time, country_id:f.countryId, source:f.sourceId, cl_id:f.syntheticPatientId,
@@ -104,7 +111,7 @@ export function createMyDocBookingProof({ approved, fixture, fetchImpl, pace, cl
       const r = receipt?.Data;
       if (receipt?.IsSuccess !== true || !isId(r?.id) || r.day !== f.date || r.time_from !== f.time ||
           r.master_id !== f.masterId || r.patient_id !== f.syntheticPatientId || r.is_new_patient !== false ||
-          r.duration !== f.expectedDurationSeconds) {
+          r.duration !== f.expectedDurationSeconds || r.time_to !== endClock || receipt.Error != null) {
         fail('BOOKING_OUTCOME_UNCONFIRMED');
       }
       // Fully scoped readback; never request the entire journal. Discard any
@@ -116,9 +123,11 @@ export function createMyDocBookingProof({ approved, fixture, fetchImpl, pace, cl
       const journal = await request(BASE+'journal?'+query, {method:'GET',headers:{Accept:'application/json'}});
       const rows = journal?.Data;
       const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
-      if (journal?.IsSuccess !== true || !row || row.id !== r.id || row.patient_id !== f.syntheticPatientId ||
+      if (journal?.IsSuccess !== true || journal.Error != null ||
+          (journal.Pagination != null && (journal.Pagination.HasMore !== false || journal.Pagination.TotalCount !== 1)) ||
+          !row || row.id !== r.id || row.patient_id !== f.syntheticPatientId ||
           row.branch_id !== f.branchId || row.master_id !== f.masterId || row.rec_status !== 1 ||
-          row.day !== daySeconds || row.timefrom !== startSeconds ||
+          row.day !== daySeconds || row.timefrom !== startSeconds || row.timeto !== endSeconds ||
           !sameServices(Array.isArray(row.details) ? row.details.filter(d=>d?.detail_status===1).map(d=>d.service_id) : null)) {
         fail('JOURNAL_READBACK_UNCONFIRMED');
       }

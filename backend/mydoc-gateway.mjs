@@ -116,6 +116,12 @@ function availability(data, branchId, wantedStaff, wantedServices, wantedDate) {
     (min_duration === null || id(min_duration)));
   if (date === null) check(!slots.length && !available_dates.length);
   else check(dateOnly(date) && (!wantedDate || date === wantedDate));
+  // §21.1: if supplied, date_ts must identify the selected day's midnight
+  // in MyDoc's UTC+5, independently of the server's local time zone.
+  if (Object.hasOwn(data, 'date_ts')) {
+    const midnight = date === null ? null : Date.parse(date + 'T00:00:00+05:00') / 1000;
+    check(data.date_ts === midnight);
+  }
   const windows = slots.map(window => {
     check(record(window));
     const { from, to, from_time, to_time } = window;
