@@ -294,7 +294,7 @@ function AppScreen() {
               {pilotEnabled && !expanded && (
                 <Pressable testID="open-mydoc-pilot" accessibilityRole="button"
                   onPress={() => { reset(); setPilot(true); }}
-                  style={({ pressed }) => [s.local, pressed && s.pressed]}>
+                  style={({ pressed }) => [s.pilotEntry, pressed && s.pressed]}>
                   <Text style={s.link}>Закрытый пилот MyDoc</Text>
                 </Pressable>
               )}
@@ -311,6 +311,9 @@ export default function App() {
 }
 
 const s = StyleSheet.create({
+  pilotEntry: { minHeight: 48, alignItems: 'center', justifyContent: 'center',
+    marginTop: 10, backgroundColor: palette.surface, borderRadius: shape.button,
+    borderColor: palette.line, borderWidth: 1, paddingHorizontal: 12 },
   safe: { flex: 1, backgroundColor: palette.canvas },
   flex: { flex: 1, minWidth: 0 },
   scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 28 },

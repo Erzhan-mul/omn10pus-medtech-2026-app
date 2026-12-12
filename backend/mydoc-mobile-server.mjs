@@ -14,7 +14,7 @@ const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val
   Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const time = value => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const alias = value => typeof value === 'string' && value === value.trim() && value.length <= 100 &&
-  /\p{L}/u.test(value) && !/[\p{C}<>@]|\d{5}/u.test(value);
+  /\p{L}/u.test(value) && !/[\p{C}<>@\u2028\u2029]|\d{5}/u.test(value);
 
 function requireConfig(valid) {
   if (!valid) throw new Error('INVALID_MOBILE_PILOT_CONFIGURATION');
@@ -51,20 +51,24 @@ const refused = new Set([
 ]);
 
 export function createMyDocMobileServer({
-  enabled = false, mode, accessCode, webOrigin, slot, allowWrite = false, confirmOne,
+  enabled = false, mode, accessCode, webOrigin, slot, allowWrite = false, confirmOne, readback, readiness,
 } = {}) {
   const settings = { headersTimeout: 5_000, requestTimeout: 10_000, maxHeaderSize: 8_192 };
   if (enabled !== true) return createServer(settings, (req, res) => {
     req.resume();
     res.writeHead(404, { 'Cache-Control': 'no-store' }).end();
   });
-  requireConfig(mode === 'fixture' || mode === 'mydoc-test');
+  requireConfig(mode === 'fixture' || mode === 'mydoc-test' || mode === 'mydoc-readback');
   requireConfig(typeof accessCode === 'string' && /^[a-zA-Z0-9_-]{24,128}$/.test(accessCode));
   requireConfig(typeof allowWrite === 'boolean' && (!allowWrite || typeof confirmOne === 'function'));
+  requireConfig(mode === 'mydoc-readback' ? !allowWrite && typeof readback === 'function' && !confirmOne : readback === undefined);
+  requireConfig(readiness === undefined || (allowWrite && typeof readiness === 'function'));
   validateOrigin(webOrigin);
   const display = displaySlot(slot);
+  requireConfig(!display.branch.includes(accessCode) && !display.service.includes(accessCode));
   const expected = digest('Bearer ' + accessCode);
   let status = allowWrite ? 'ready' : 'blocked';
+  let checking = null;
 
   return createServer(settings, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -106,7 +110,23 @@ export function createMyDocMobileServer({
         !timingSafeEqual(expected, digest(headers.authorization[0]))) {
       return stop(401, 'unauthorized');
     }
-    if (method === 'GET') return reply(200);
+    if (status === 'ready' && readiness) {
+      // Sync and fail closed: both GET and POST check the same durable gate.
+      try {
+        const next = readiness();
+        status = next === 'ready' || next === 'blocked' ? next : 'uncertain';
+      } catch { status = 'uncertain'; }
+    }
+    if (method === 'GET') {
+      if (mode === 'mydoc-readback') {
+        if (!checking) checking = Promise.resolve().then(readback)
+          .then(result => result === true ? 'confirmed' : 'uncertain', () => 'uncertain')
+          .finally(() => { checking = null; });
+        status = await checking;
+      }
+      return reply(200);
+    }
+    if (mode === 'mydoc-readback') return reply(409);
     if (status !== 'ready') return reply(status === 'uncertain' ? 503 : 409);
 
     // Claim this one process-local attempt before the first await. The pilot
@@ -114,7 +134,8 @@ export function createMyDocMobileServer({
     status = 'blocked';
     try {
       const receipt = await confirmOne();
-      status = receipt?.status === 'verified' && receipt.date === display.date && receipt.time === display.start
+      status = receipt?.status === 'verified' && Number.isSafeInteger(receipt.bookingId) && receipt.bookingId > 0 &&
+        receipt.date === display.date && receipt.time === display.start
         ? 'confirmed' : 'uncertain';
     } catch (error) {
       status = error instanceof BookingProofError && refused.has(error.code) ? 'blocked' : 'uncertain';

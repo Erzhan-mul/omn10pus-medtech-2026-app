@@ -227,3 +227,92 @@ test('date rolls at midnight UTC+05, reserved overlapping slots stay occupied', 
   assert.equal(first.id, days[8].id);
   assert.equal(first.available, false);
 });
+
+test('domain finance belongs to a patient AND a clinic; no default debt for a second patient', () => {
+  const model = createSchedule(() => BASE);
+  const other = { ...profiles.patient, id: 'second-synthetic-patient' };
+  const finance = c => [c.id, c.bonusPoints, c.balanceDueKzt];
+  assert.deepEqual(model.catalog(profiles.patient).clinics.map(finance), [
+    ['north', 320, 0], ['south', 0, 4500],
+  ]);
+  const sites = model.catalog(other).clinics;
+  assert.deepEqual(sites.map(c => c.id), ['north', 'south']);
+  assert.ok(sites.every(c => !('bonusPoints' in c) && !('balanceDueKzt' in c)));
+  const row = model.book(other, model.catalog(other).slots[0].id);
+  model.update(profiles.doctor, row.id, 'Другой учебный пациент', true);
+  assert.ok(!model.list(profiles.patient).some(r => r.id === row.id));
+  assert.ok(model.catalog(other).clinics.every(c => !('balanceDueKzt' in c)));
+});
+
+test('domain catalog responses are detached across roles, patients and server instances', () => {
+  const model = createSchedule(() => BASE);
+  const ref = structuredClone(model.catalog(profiles.patient));
+  const patientView = model.catalog(profiles.patient);
+  const doctorView = model.catalog(profiles.doctor);
+  patientView.clinics[0].bonusPoints = 999;
+  patientView.clinics[1].balanceDueKzt = 123;
+  patientView.clinics[0].name = 'Изменено на устройстве';
+  patientView.slots[0].available = false;
+  doctorView.services[0].name = 'Изменено врачом';
+  assert.deepEqual(model.catalog(profiles.patient), ref);
+  assert.deepEqual(createSchedule(() => BASE).catalog(profiles.patient), ref);
+});
+
+test('unsupported domain roles are never treated as a patient or doctor', () => {
+  const model = createSchedule(() => BASE);
+  for (const actor of [null, {}, { role: 'patient' }, { ...profiles.patient, role: 'other' },
+    { ...profiles.doctor, role: 'other' }]) {
+    assert.throws(() => model.list(actor), { status: 403 });
+    assert.throws(() => model.catalog(actor), { status: 403 });
+  }
+});
+
+test('one session: switching branches scopes services, balances, availability and history together', async t => {
+  const { login, catalog, book, request } = await fixture(t);
+  const patient = await login('patient');
+  const doctor = await login('doctor');
+  const all = await catalog(patient);
+  for (const clinic of all.clinics) {
+    const slot = all.slots.find(s => s.clinicId === clinic.id && s.serviceId === 'consult');
+    assert.equal((await book(patient, slot.id)).status, 201);
+  }
+  const read = (roleToken, path, id) => request('GET', path + '?clinicId=' + id, roleToken);
+  for (const id of ['north', 'south', 'north']) {
+    const { data, status } = await read(patient, CATALOG, id);
+    assert.equal(status, 200);
+    assert.deepEqual(data.clinics, all.clinics.filter(c => c.id === id));
+    assert.deepEqual(data.services.map(s => s.id), ['consult', id === 'north' ? 'followup' : 'ultrasound']);
+    assert.equal(data.slots.length, 12);
+    assert.ok(data.slots.every(s => s.clinicId === id));
+    assert.equal(data.slots.filter(s => !s.available).length, 1);
+    const rows = (await read(patient, VISITS, id)).data.appointments;
+    assert.equal(rows.length, id === 'north' ? 2 : 1); // Includes yesterday's North history.
+    assert.ok(rows.every(r => r.clinicId === id && !('patientId' in r)));
+  }
+  const own = (await read(doctor, CATALOG, 'north')).data;
+  assert.deepEqual(own, await catalog(doctor));
+  assert.ok(!('bonusPoints' in own.clinics[0]) && !('balanceDueKzt' in own.clinics[0]));
+  for (const path of [CATALOG, VISITS]) {
+    const hidden = await read(doctor, path, 'south');
+    const missing = await read(doctor, path, 'missing');
+    assert.equal(hidden.status, 404);
+    assert.equal(missing.status, 404);
+    assert.deepEqual(hidden.data, missing.data);
+    assert.equal((await read(patient, path, 'missing')).status, 404);
+  }
+});
+
+test('a malformed or ambiguous clinic filter cannot broaden a read or change a booking', async t => {
+  const { login, request, catalog, list } = await fixture(t);
+  const patient = await login('patient');
+  for (const query of ['clinicId=', 'clinicId=north&clinicId=south', 'clinicId=north&patientId=other', 'branch_id=2']) {
+    for (const path of [CATALOG, VISITS]) {
+      assert.equal((await request('GET', path + '?' + query, patient)).status, 400);
+    }
+  }
+  const slot = (await catalog(patient)).slots.find(s => s.clinicId === 'south');
+  const res = await request('POST', VISITS + '?clinicId=north', patient, { slotId: slot.id });
+  assert.equal(res.status, 400);
+  assert.equal((await list(patient)).length, 1);
+  assert.ok((await catalog(patient)).slots.find(s => s.id === slot.id).available);
+});

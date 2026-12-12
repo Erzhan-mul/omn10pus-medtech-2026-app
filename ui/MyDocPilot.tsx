@@ -24,7 +24,7 @@ const origin = trustedOrigin(process.env.EXPO_PUBLIC_MYDOC_PILOT_ORIGIN);
 export const pilotEnabled = !!origin;
 
 type Slot = { branch: string; service: string; date: string; start: string; end: string };
-type Pilot = { mode: 'fixture' | 'mydoc-test'; status: 'ready' | 'confirmed' | 'blocked' | 'uncertain'; slot: Slot };
+type Pilot = { mode: 'fixture' | 'mydoc-test' | 'mydoc-readback'; status: 'ready' | 'confirmed' | 'blocked' | 'uncertain'; slot: Slot };
 const fields = ['branch', 'service', 'date', 'start', 'end'] as const;
 const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const operatorCode = /^[A-Za-z0-9_-]{24,128}$/;
@@ -44,9 +44,9 @@ function label(value: unknown): value is string {
 function parsePilot(value: unknown): Pilot | null {
   if (!exact(value, ['mode', 'status', 'slot'])) return null;
   const { mode, status, slot } = value;
-  if ((mode !== 'fixture' && mode !== 'mydoc-test') ||
+  if ((mode !== 'fixture' && mode !== 'mydoc-test' && mode !== 'mydoc-readback') ||
       (status !== 'ready' && status !== 'confirmed' && status !== 'blocked' && status !== 'uncertain') ||
-      !exact(slot, fields)) return null;
+      !exact(slot, fields) || (mode === 'mydoc-readback' && status === 'ready')) return null;
   const { branch, service, date, start, end } = slot;
   if (!label(branch) || !label(service) ||
       typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
@@ -78,6 +78,9 @@ async function exchange(code: string, signal: AbortSignal, offered: Pilot | null
 }
 
 function describe(pilot: Pilot) {
+  if (pilot.mode === 'mydoc-readback') return pilot.status === 'confirmed'
+    ? 'Ранее созданный учебный визит найден в журнале MyDoc. Новая запись не отправлялась.'
+    : 'Подтвердить существующий визит не удалось. Новая запись не отправлялась.';
   switch (pilot.status) {
     case 'ready': return 'Сверьте филиал, услугу и время. Отправить запрос можно только один раз.';
     case 'blocked': return 'Запись недоступна. Уточните статус у оператора стенда.';
@@ -155,9 +158,9 @@ export default function MyDocPilot({ onClose }: { onClose: () => void }) {
         </Pressable>
         <View style={s.hero}>
           <Text style={s.kicker}>OMN10PUS  /  ЗАКРЫТЫЙ ПИЛОТ</Text>
-          <Text accessibilityRole="header" style={s.title}>Тестовая запись</Text>
+          <Text accessibilityRole="header" style={s.title}>{pilot?.mode === 'mydoc-readback' ? 'Сверка визита' : 'Тестовая запись'}</Text>
           <Text style={s.badge}>{!pilot ? 'Доступ для оператора' :
-            fixture ? 'Симуляция · без обращения в MyDoc' : 'MyDoc · тестовый контур'}</Text>
+            fixture ? 'Симуляция · без обращения в MyDoc' : pilot.mode === 'mydoc-readback' ? 'MyDoc · только чтение' : 'MyDoc · тестовый контур'}</Text>
         </View>
         <View style={s.card}>
           {slot ? (

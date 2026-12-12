@@ -6,30 +6,22 @@ import {
 import { Text, TextInput } from './typography';
 import { StudioHeader } from './StudioBackdrop';
 import { visitReference, type Api, type Appointment, type Catalog } from '../api';
+import { groupVisits, publishedNote } from '../visit-status';
+import { formatProtocol, isSample, ProtocolFields, providerLine, PublishedDocument, readProtocol, type Protocol } from './Protocol';
 import { palette as p, shape } from './theme';
 
 const labels = { booked: 'Запись', draft: 'Черновик', published: 'Опубликовано' } as const;
 const example = { summary: 'Уточнили время и филиал.', next: 'Проверить номер визита в разделе «Мои приёмы».' };
 const limit = 2000;
 
-// Use a readable note so the existing API and older clients need no migration.
-// The optional last line is a single-line field; keep legacy free text intact.
-const summaryLabel = 'Итог: ';
-const nextLabel = '\nСледующий шаг: ';
-type Protocol = { summary: string; next: string };
-function readProtocol(note = ''): Protocol {
-  const split = note.lastIndexOf(nextLabel);
-  if (note.startsWith(summaryLabel) && split > summaryLabel.length) {
-    const summary = note.slice(summaryLabel.length, split);
-    const next = note.slice(split + nextLabel.length);
-    if (summary.trim() && next.trim() && !/[\r\n]/.test(next) &&
-        formatProtocol({ summary, next }) === note) return { summary, next };
-  }
-  return { summary: note, next: '' };
-}
-
-function formatProtocol({ summary, next }: Protocol): string {
-  return next.trim() ? summaryLabel + summary.trim() + nextLabel + next.trim() : summary.trim();
+// Only earlier, already-due documents from this patient and clinic. Use the
+// same timezone rules as the patient screen, never the phone's local clock.
+function historyFor(visit: Appointment, roster: Appointment[]) {
+  const now = Date.now();
+  if (!visit.patientId?.trim() || !visit.startsAt || groupVisits([visit], now).undated.length) return [];
+  const before = Math.min(now, Date.parse(visit.startsAt) - 1);
+  return groupVisits(roster.filter(v => v.id !== visit.id && v.clinicId === visit.clinicId &&
+    v.patientId === visit.patientId && publishedNote(v) !== null), before).past;
 }
 
 function Status({ visit }: { visit: Appointment }) {
@@ -39,7 +31,7 @@ function Status({ visit }: { visit: Appointment }) {
   return (
     <View style={[s.tag, { backgroundColor }]}>
       <View accessible={false} style={published ? s.check : [s.dot, { backgroundColor: color }]} />
-      <Text style={[s.tagText, { color }]}>{labels[visit.status]}</Text>
+      <Text style={[s.tagText, { color }]}>{isSample(visit) ? 'Образец' : labels[visit.status]}</Text>
     </View>
   );
 }
@@ -103,11 +95,11 @@ function Summary({ visit }: { visit: Appointment }) {
       </View>
       <View style={s.group}>
         <View style={s.row}>
-          <Text style={[s.name, s.shrink]}>{visit.patientName}</Text>
+          <Text style={[s.name, s.shrink]}>{visit.patientName.replace(/ · демо$/, '')}</Text>
           <Text style={s.reference}>№ {visitReference(visit.id)}</Text>
         </View>
         <Text style={s.body}>{visit.serviceName}</Text>
-        <Text style={s.caption}>{visit.clinicName} · {visit.doctorName}</Text>
+        <Text style={s.caption}>{providerLine(visit)}</Text>
       </View>
     </View>
   );
@@ -186,9 +178,7 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
       <Editor
         key={visit.id} api={api} visit={visit} onEditorState={onEditorState} back={() => setSelected(null)}
         recheck={() => { setSelected(null); void refresh(); }}
-        history={roster.filter(v => v.id !== visit.id && v.status === 'published' &&
-          visit.patientId && v.patientId === visit.patientId && v.startsAt && visit.startsAt &&
-          Date.parse(v.startsAt) < Math.min(Date.now(), Date.parse(visit.startsAt)))}
+        history={historyFor(visit, roster)}
         onSaved={next => setVisits(prev => prev.map(v => v.id === next.id ? next : v))}
       />
     );
@@ -246,6 +236,10 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
               <Text style={s.subheading} accessibilityRole="header">Журнал приёмов</Text>
               <Text style={s.caption}>{recordCount(listed.length)}</Text>
             </View>
+            {!loading && !failed && !!listed.length && roster.every(v => v.status === 'published') &&
+              <Text style={s.caption}>
+                Чтобы заполнить новый протокол, смените роль и запишитесь как пациент в «Север».
+              </Text>}
           </>}
         </View>
       }
@@ -269,7 +263,9 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
         >
           <Summary visit={item} />
           <View style={s.protocolLink}>
-            <Text style={[s.link, s.shrink]}>{item.status === 'published' ? 'Посмотреть протокол' : 'Открыть протокол'}</Text>
+            <Text style={[s.link, s.shrink]}>{isSample(item) ? 'Открыть образец из истории'
+              : item.status === 'published' ? 'Посмотреть протокол'
+                : item.status === 'draft' ? 'Продолжить черновик' : 'Открыть протокол'}</Text>
             <View accessible={false} style={s.chevron} />
           </View>
         </Pressable>
@@ -366,33 +362,45 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
             <Text style={[s.link, s.shrink]}>{showHistory ? 'Скрыть историю' : 'История обращений'} · {history.length}</Text>
             <View accessible={false} style={[s.chevron, showHistory ? s.up : s.down]} />
           </Pressable>
-          {showHistory && (history.length ? history.map(item => (
-            <View key={item.id} style={[s.group, s.preview]}>
-              <Text style={s.time}>{item.slotLabel} · {item.serviceName}</Text>
-              <Text style={s.body}>{item.note}</Text>
+          {showHistory && (history.length ? (
+            <View testID="doctor-history-documents" style={s.summary}>
+              <Text style={s.caption}>Только опубликованные документы этого пациента. Демо, не из MyDoc.</Text>
+              {history.map(item => (
+                <View key={item.id} style={s.preview}>
+                  <PublishedDocument item={item} testID={'doctor-document-' + item.id} />
+                </View>
+              ))}
             </View>
-          )) : <Text style={s.caption}>Нет предыдущих опубликованных протоколов в этой клинике.</Text>)}
+          ) : <Text style={s.caption}>Нет предыдущих опубликованных протоколов в этой клинике.</Text>)}
         </View>
         <View style={s.card}>
-          <Text style={s.name}>Организационный протокол</Text>
-          <Text style={s.noticeText}>Учебный шаблон · Без отправки в MyDoc</Text>
+          <View style={s.group}>
+            <Text style={s.name}>{isSample(visit) ? 'Образец из истории' : 'Учебный протокол'}</Text>
+            <Text style={s.caption}>{api.demoMode === 'offline' ? 'Локально' : 'На демостенде'} · без отправки в MyDoc</Text>
+          </View>
           {published ? (
             <>
-              <View style={s.group}>
-                <Text style={s.subheading}>Итог визита</Text>
-                <Text selectable style={s.body}>{protocol.summary || 'Текст недоступен'}</Text>
-              </View>
-              {!!protocol.next && <View style={s.group}>
-                <Text style={s.subheading}>Следующий шаг</Text>
-                <Text selectable style={s.body}>{protocol.next}</Text>
-              </View>}
-              <Text style={s.success} accessibilityLiveRegion="polite">Опубликовано для демопациента. Редактирование закрыто.</Text>
+              <ProtocolFields note={publishedNote(visit) || 'Текст недоступен'} sample={isSample(visit)} />
+              {isSample(visit) ? <Text style={s.noticeText}>Готовый образец. Для нового протокола откройте запись пациента в журнале.</Text>
+                : <>
+                  <Text style={s.success} accessibilityLiveRegion="polite">Опубликовано для демопациента. Редактирование закрыто.</Text>
+                  <Text style={s.caption} testID="doctor-handoff">
+                    В роли пациента откройте «Приёмы» → «Документы». Номер записи: {visitReference(visit.id)}.
+                  </Text>
+                </>}
             </>
           ) : (
             <>
-              <Text style={s.caption}>Не вводите личные или медицинские данные.</Text>
               <View style={s.group}>
-                <Text style={s.subheading}>Итог визита</Text>
+                <Text style={s.caption}>Не вводите личные или медицинские данные.</Text>
+                <View style={[s.template, s.row]}>
+                  <Text style={s.subheading}>Итог визита</Text>
+                  {!note && <Pressable testID="doctor-example" accessibilityRole="button"
+                    disabled={saving || needsCheck} onPress={() => setProtocol(example)}
+                    style={({ pressed }) => [s.template, pressed && s.pressed]}>
+                    <Text style={s.link}>Вставить пример</Text>
+                  </Pressable>}
+                </View>
                 <TextInput
                   testID="doctor-note" accessibilityLabel="Итог визита"
                   multiline maxLength={limit} textAlignVertical="top" editable={!saving && !needsCheck}
@@ -416,16 +424,17 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
                 />
               </View>
               <View style={s.row}>
-                {!note ? (
-                  <Action title="Вставить пример" secondary disabled={saving || needsCheck} onPress={() => setProtocol(example)} testID="doctor-example" />
-                ) : <Text style={[s.caption, s.shrink, s.stateLabel, needsCheck || dirty ? s.unsaved : s.saved]}>{needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</Text>}
+                <Text accessibilityLiveRegion="polite"
+                  style={[s.caption, s.shrink, s.stateLabel, (needsCheck || dirty) && s.unsaved, ready && !needsCheck && s.saved]}>
+                  {needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : ready ? 'Черновик сохранён' : 'Итог обязателен'}
+                </Text>
                 <Text style={s.counter}>{note.length}/{limit}</Text>
               </View>
               {error || invalid ? <Text style={s.error} accessibilityRole="alert">{error || invalid}</Text> : null}
               {needsCheck ? <>
                 <Text style={s.caption}>Не повторяйте действие, пока не проверите протокол. При обновлении откроется список приёмов; местные правки не сохранятся.</Text>
                 <Action title="Обновить список приёмов" secondary onPress={recheck} testID="doctor-recheck" />
-              </> : <Text style={s.caption}>{ready ? 'Пока пациент не видит черновик.' : 'Сначала сохраните черновик. Пациент его не увидит.'}</Text>}
+              </> : <Text style={s.caption}>{ready ? 'Пациент не видит черновик. Проверьте текст перед публикацией.' : 'Сначала сохраните черновик. Пациент увидит текст только после публикации.'}</Text>}
               <Action
                 title={saving && !ready ? 'Сохраняем…' : 'Сохранить черновик'} testID="doctor-draft"
                 secondary={ready} disabled={saving || needsCheck || !dirty || !note || !!invalid} onPress={() => void save(false)}
@@ -445,8 +454,14 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
               </Text>
               {dialog === 'publish' ? (
                 <>
-                  <Text style={s.body}>{visit.patientName} · {visit.slotLabel} · № {visitReference(visit.id)}</Text>
-                  <View style={s.preview}><Text style={s.body}>{note}</Text></View>
+                  <View style={s.group}>
+                    <View style={s.row}>
+                      <Text style={s.subheading}>{visit.patientName}</Text>
+                      <Text style={s.reference}>№ {visitReference(visit.id)}</Text>
+                    </View>
+                    <Text style={s.caption}>{visit.slotLabel} · {visit.serviceName}</Text>
+                  </View>
+                  <View testID="doctor-preview" style={s.preview}><ProtocolFields note={note} /></View>
                   <Text style={s.caption}>Демопациент увидит заметку. Изменить её после публикации нельзя. В MyDoc данные не попадут.</Text>
                 </>
               ) : <Text style={s.body}>Несохранённый текст будет потерян.</Text>}
@@ -509,6 +524,7 @@ const s = StyleSheet.create({
     borderWidth: 1, padding: 16, marginBottom: 12,
   },
   group: { gap: 6 },
+  template: { minHeight: 48, justifyContent: 'center' },
   summary: { gap: 12 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 6, flexWrap: 'wrap' },
   shrink: { flexShrink: 1 },

@@ -1,16 +1,24 @@
 import { randomUUID } from 'node:crypto';
 
-export const profiles = {
-  patient: { id: 'demo-patient', role: 'patient', name: 'Айя · демо' },
-  doctor:  { id: 'demo-doctor',  role: 'doctor',  name: 'Врач · демо' },
-};
+export const profiles = Object.freeze({
+  patient: Object.freeze({ id: 'demo-patient', role: 'patient', name: 'Айя · демо' }),
+  doctor:  Object.freeze({ id: 'demo-doctor',  role: 'doctor',  name: 'Врач · демо' }),
+});
 
 const southDoctor = { id: 'demo-doctor-south', role: 'doctor', name: 'Врач Юга · демо' };
-const doctorFor = clinicId => clinicId === 'north' ? profiles.doctor : southDoctor;
+const doctors = new Map([['north', profiles.doctor], ['south', southDoctor]]);
+const doctorFor = clinicId => doctors.get(clinicId);
 const clinics = [
-  { id: 'north', name: 'Север · демо', address: 'ул. Примерная, 1', bonusPoints: 320, balanceDueKzt: 0 },
-  { id: 'south', name: 'Юг · демо', address: 'ул. Примерная, 2', bonusPoints: 0, balanceDueKzt: 4500 },
+  { id: 'north', name: 'Север · демо', address: 'ул. Примерная, 1' },
+  { id: 'south', name: 'Юг · демо', address: 'ул. Примерная, 2' },
 ];
+// Missing account ≠ zero debt. Never infer a patient's balance from the site.
+const balances = new Map([
+  [profiles.patient.id, new Map([
+    ['north', { bonusPoints: 320, balanceDueKzt: 0 }],
+    ['south', { bonusPoints: 0, balanceDueKzt: 4500 }],
+  ])],
+]);
 const services = [
   { id: 'consult', name: 'Консультация' },
   { id: 'followup', name: 'Повторный приём' },
@@ -30,8 +38,24 @@ export class DemoError extends Error {
   }
 }
 
+function requireActor(actor) {
+  if (!actor || typeof actor.id !== 'string' || !actor.id.trim() ||
+      (actor.role !== 'patient' && actor.role !== 'doctor')) {
+    throw new DemoError(403, 'Это действие недоступно для вашей роли.');
+  }
+}
+
 export function requireRole(actor, role) {
+  requireActor(actor);
   if (actor.role !== role) throw new DemoError(403, 'Это действие недоступно для вашей роли.');
+}
+
+function visibleClinics(actor, clinicId) {
+  requireActor(actor);
+  const sites = clinics.filter(site => (clinicId === undefined || site.id === clinicId) &&
+    (actor.role === 'patient' || doctorFor(site.id)?.id === actor.id));
+  if (clinicId !== undefined && !sites.length) throw new DemoError(404, 'Филиал не найден.');
+  return sites;
 }
 
 // Fixed UTC+05:00 demo clock. The schedule is independent of the host's local time zone.
@@ -94,19 +118,25 @@ export function createSchedule(clock = Date.now) {
     return slots;
   }
   return {
-    catalog(actor) {
-      const items = Array.from(schedule().values(), s => ({ ...s, available: !reserved.has(s.id) }));
-      if (actor.role === 'patient') return { clinics, services, slots: items };
-      const own = items.filter(s => doctorFor(s.clinicId).id === actor.id);
-      const sites = clinics.filter(c => doctorFor(c.id).id === actor.id)
-        .map(({ id, name, address }) => ({ id, name, address }));
-      const offered = services.filter(service => own.some(s => s.serviceId === service.id));
-      return { clinics: sites, services: offered, slots: own };
+    catalog(actor, clinicId) {
+      const sites = visibleClinics(actor, clinicId);
+      const account = actor.role === 'patient' ? balances.get(actor.id) : undefined;
+      const items = Array.from(schedule().values())
+        .filter(slot => sites.some(site => site.id === slot.clinicId))
+        .map(slot => ({ ...slot, available: !reserved.has(slot.id) }));
+      const offered = new Set(items.map(slot => slot.serviceId));
+      // Detached projections: clients cannot mutate another session's catalog.
+      return {
+        clinics: sites.map(({ id, name, address }) => ({ id, name, address, ...account?.get(id) })),
+        services: services.filter(service => offered.has(service.id)).map(({ id, name }) => ({ id, name })),
+        slots: items,
+      };
     },
-    list(actor) {
+    list(actor, clinicId) {
+      const sites = visibleClinics(actor, clinicId);
       const ownerKey = actor.role === 'doctor' ? 'doctorId' : 'patientId';
       return Array.from(byId.values())
-        .filter(row => row[ownerKey] === actor.id)
+        .filter(row => row[ownerKey] === actor.id && sites.some(site => site.id === row.clinicId))
         .reverse()
         .map(row => view(row, actor));
     },

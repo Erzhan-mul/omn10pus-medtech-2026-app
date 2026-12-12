@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, BackHandler, Pressable, RefreshControl, ScrollView,
+  ActivityIndicator, AppState, BackHandler, Modal, Pressable, RefreshControl, ScrollView,
   StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import { Text } from './typography';
 import { StudioHeader } from './StudioBackdrop';
 import { PatientNav } from './PatientNav';
+import { isSample, PublishedDocument } from './Protocol';
 import { palette as p, shape } from './theme';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
 import {
@@ -94,11 +95,77 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
   );
 }
 
+function Documents({ visits, busy }: { visits: Appointment[]; busy: boolean }) {
+  const [section, setSection] = useState<'sample' | 'notes' | null>(null);
+  const published = visits.filter(v => publishedNote(v) !== null);
+  const sample = published.find(isSample);
+  const notes = published.filter(v => !isSample(v));
+  if (!published.length) return null;
+  const showSample = !!sample && (section === 'sample' || !notes.length);
+  const close = () => setSection(null);
+  return (
+    <>
+      <Pressable testID="patient-documents" accessibilityRole="button" disabled={busy}
+        accessibilityHint="Открыть опубликованные документы выбранного филиала"
+        style={({ pressed }) => [s.documentsLink, pressed && s.pressed]}
+        onPress={() => setSection(notes.length ? 'notes' : 'sample')}>
+        <View style={s.paper} accessible={false}>
+          <View style={s.paperLine} /><View style={[s.paperLine, s.shortLine]} />
+        </View>
+        <Text style={[s.strong, s.grow]}>Документы</Text>
+        <Text style={s.documentCount}>{notes.length ? 'От врача: ' + notes.length : 'Образец'}</Text>
+        <View style={s.chevron} accessible={false} />
+      </Pressable>
+      {section !== null && (
+        <Modal transparent animationType="fade" onRequestClose={close}>
+          <View style={s.overlay}>
+            <View style={s.sheet} accessibilityViewIsModal>
+              <View style={s.spread}>
+                <Text accessibilityRole="header" style={s.heading}>Документы</Text>
+                <Pressable testID="patient-close-documents" accessibilityRole="button"
+                  onPress={close} style={({ pressed }) => [s.close, pressed && s.pressed]}>
+                  <Text style={s.link}>Закрыть</Text>
+                </Pressable>
+              </View>
+              {sample && notes.length > 0 && (
+                <View style={s.selector} accessibilityRole="tablist">
+                  {(['notes', 'sample'] as const).map(key => {
+                    const selected = (key === 'sample') === showSample;
+                    return (
+                      <Pressable key={key} testID={'patient-documents-' + key} accessibilityRole="tab"
+                        aria-selected={selected} accessibilityState={{ selected }} onPress={() => setSection(key)}
+                        style={({ pressed }) => [s.segment, selected && s.segmentActive, pressed && s.pressed]}>
+                        <Text style={[s.segmentText, selected && s.selectedText]}>
+                          {key === 'sample' ? 'Образец' : 'От врача · ' + notes.length}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+              <ScrollView key={showSample ? 'sample' : 'notes'} style={s.documentsBody}
+                contentContainerStyle={s.entries} showsVerticalScrollIndicator>
+                {(showSample ? [sample] : notes).map(item => (
+                  <View key={item.id} style={s.entry}>
+                    <PublishedDocument item={item} testID={'patient-document-' + item.id} />
+                  </View>
+                ))}
+              </ScrollView>
+              <Text style={s.caption}>Демо · без отправки в MyDoc</Text>
+            </View>
+          </View>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; period: Period }) {
   const note = publishedNote(item);
   const reference = visitReference(item.id);
   const [expanded, setExpanded] = useState(true);
-  const noteTitle = period === 'upcoming' ? 'Заметка к предстоящему приёму'
+  const noteTitle = isSample(item) ? 'Образец из истории'
+    : period === 'upcoming' ? 'Заметка к предстоящему приёму'
     : period === 'past' ? 'Заметка из истории' : 'Заметка врача';
   return (
     <View style={s.card} testID={'patient-visit-' + item.id}>
@@ -124,7 +191,7 @@ function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; pe
             <Text style={s.link}>{expanded ? 'Скрыть' : 'Открыть'}</Text>
           </Pressable>
           {expanded && <Text style={s.result} selectable>{note}</Text>}
-          <Text style={s.disclosure}>Демо-протокол · не отправлен в МИС</Text>
+          <Text style={s.disclosure}>Демо · без отправки в MyDoc</Text>
         </View>
       ) : (
         <Text style={s.next}>
@@ -476,6 +543,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                 );
               })}
             </View>
+            <Documents key={site.id} visits={mine} busy={busy} />
           </View>
         )}
         {site && screen === 'schedule' && (
@@ -756,6 +824,26 @@ const s = StyleSheet.create({
     backgroundColor: p.canvas, borderRadius: shape.input, paddingHorizontal: 9, paddingVertical: 4,
     overflow: 'hidden', fontVariant: ['tabular-nums'] },
   branch: { color: p.patient, fontWeight: '600' },
+  documentsLink: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: p.surface, borderWidth: 1, borderColor: p.line, borderRadius: shape.button,
+    paddingVertical: 10, paddingHorizontal: 14 },
+  paper: { width: 16, height: 20, borderColor: p.patient, borderRadius: 4, borderWidth: 1.5,
+    paddingHorizontal: 2.5, gap: 3, justifyContent: 'center' },
+  paperLine: { height: 1.5, backgroundColor: p.patient, borderRadius: 1 },
+  shortLine: { width: '65%' },
+  documentCount: { fontSize: 13, lineHeight: 19, color: p.muted, fontWeight: '500', flexShrink: 1 },
+  overlay: { flex: 1, backgroundColor: 'rgba(6,20,52,0.48)', justifyContent: 'center', alignItems: 'center', padding: 12 },
+  sheet: { width: '100%', maxWidth: 500, maxHeight: '90%', paddingHorizontal: 16, paddingTop: 6,
+    paddingBottom: 16, gap: 10, backgroundColor: p.surface, borderRadius: shape.card },
+  close: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 4 },
+  selector: { flexDirection: 'row', padding: 3, backgroundColor: p.canvas, borderRadius: shape.button },
+  segment: { flex: 1, minHeight: 46, padding: 5, justifyContent: 'center', alignItems: 'center',
+    borderWidth: 1, borderColor: 'transparent', borderRadius: shape.input },
+  segmentActive: { backgroundColor: p.surface, borderColor: p.line },
+  segmentText: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: p.muted, textAlign: 'center' },
+  documentsBody: { flexGrow: 0, flexShrink: 1 },
+  entries: { gap: 10 },
+  entry: { backgroundColor: p.canvas, borderRadius: shape.button, padding: 14 },
   published: { backgroundColor: p.successTint, paddingHorizontal: 14, paddingTop: 4,
     paddingBottom: 12, borderRadius: shape.button, gap: 8, marginTop: 4 },
   path: { marginTop: 4 },

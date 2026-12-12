@@ -12,6 +12,18 @@ function send(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+// An ambiguous filter must never silently become an all-clinics response.
+function readScope(target, route) {
+  const at = target.indexOf('?');
+  if (at === -1) return undefined;
+  const query = new URLSearchParams(target.slice(at + 1));
+  if ((route !== 'GET /v1/catalog' && route !== 'GET /v1/appointments') ||
+      query.size !== 1 || !query.get('clinicId')) {
+    throw new DemoError(400, 'Проверьте параметры запроса.');
+  }
+  return query.get('clinicId');
+}
+
 async function readFields(req, fields) {
   const mime = req.headers['content-type']?.split(';')[0].trim().toLowerCase();
   if (mime !== 'application/json') throw new DemoError(415, 'Нужен запрос в формате JSON.');
@@ -90,9 +102,10 @@ export function createDemoServer({ clock = Date.now, origin = process.env.DEMO_O
       }
       if (!path.startsWith('/v1/')) throw new DemoError(404, 'Маршрут не найден.');
       const actor = sessions.fromRequest(req);
-      if (route === 'GET /v1/catalog') return send(res, 200, schedule.catalog(actor));
+      const clinicId = readScope(req.url, route);
+      if (route === 'GET /v1/catalog') return send(res, 200, schedule.catalog(actor, clinicId));
       if (route === 'GET /v1/appointments') {
-        return send(res, 200, { appointments: schedule.list(actor) });
+        return send(res, 200, { appointments: schedule.list(actor, clinicId) });
       }
       if (route === 'POST /v1/appointments') {
         requireRole(actor, 'patient');
