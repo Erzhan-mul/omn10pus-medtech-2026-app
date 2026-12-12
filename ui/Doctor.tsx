@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, BackHandler, FlatList, Keyboard,
-  Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
 } from 'react-native';
+import { Text, TextInput } from './typography';
 import { visitReference, type Api, type Appointment, type Catalog } from '../api';
+import { palette as p, shape } from './theme';
 
-const ink = '#102B35', teal = '#087D73', muted = '#48656B', stroke = '#DCE9E8';
-const canvas = '#F2F7F7', deep = '#0D353B', darkTeal = '#056359';
 const labels = { booked: 'Запись', draft: 'Черновик', published: 'Опубликовано' } as const;
 const example = { summary: 'Уточнили время и филиал.', next: 'Проверить номер визита в разделе «Мои приёмы».' };
 const limit = 2000;
@@ -32,30 +32,51 @@ function formatProtocol({ summary, next }: Protocol): string {
 }
 
 function Status({ visit }: { visit: Appointment }) {
-  const done = visit.status === 'published', draft = visit.status === 'draft';
+  const published = visit.status === 'published', draft = visit.status === 'draft';
+  const color = published ? p.success : draft ? p.warning : p.doctor;
+  const backgroundColor = published ? p.successTint : draft ? p.warningTint : p.doctorTint;
   return (
-    <View style={[s.tag, done ? s.green : draft ? s.amber : s.blue]}>
-      <View accessible={false} style={done ? s.check : draft ? s.pendingDot : s.bookedDot} />
-      <Text style={[s.tagText, { color: done ? '#FFFFFF' : draft ? '#794500' : '#244F7B' }]}>
-        {labels[visit.status]}
-      </Text>
+    <View style={[s.tag, { backgroundColor }]}>
+      <View accessible={false} style={published ? s.check : [s.dot, { backgroundColor: color }]} />
+      <Text style={[s.tagText, { color }]}>{labels[visit.status]}</Text>
     </View>
   );
 }
 
-function Choice({ title, selected, onPress, clinic }: {
-  title: string; selected: boolean; onPress: () => void; clinic?: boolean;
+const dayKey = (iso?: string) => iso?.split('T')[0] ?? '';
+const weekdays = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+
+function recordCount(count: number) {
+  const tail = count % 100;
+  if (tail >= 11 && tail <= 14) return count + ' записей';
+  return count + (count % 10 === 1 ? ' запись' : count % 10 >= 2 && count % 10 <= 4 ? ' записи' : ' записей');
+}
+
+function DateChoice({ title, count, selected, onPress }: {
+  title: string; count: number; selected: boolean; onPress: () => void;
 }) {
   return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected }}
-      style={({ pressed }) => [s.choice, selected && (clinic ? s.siteChosen : s.chosen), pressed && s.pressed]} onPress={onPress}
+    <Pressable accessibilityRole="radio" aria-checked={selected}
+      accessibilityLabel={title + ', ' + recordCount(count)}
+      style={({ pressed }) => [s.choice, selected && s.chosen, pressed && s.pressed]} onPress={onPress}
     >
-      <Text style={[s.choiceText, selected && { color: clinic ? darkTeal : 'white' }]}>{title}</Text>
+      <Text style={[s.choiceText, selected && s.inverse]}>{title}</Text>
+      <Text style={[s.choiceCount, selected && s.inverse]}>{recordCount(count)}</Text>
     </Pressable>
   );
 }
 
-const dayKey = (iso?: string) => iso?.split('T')[0] ?? '';
+function ClinicMark() {
+  return (
+    <View style={s.clinicMark} accessible={false}>
+      <View style={s.building}>
+        <View style={s.cross} />
+        <View style={[s.cross, s.vertical]} />
+        <View style={s.door} />
+      </View>
+    </View>
+  );
+}
 
 type ActionProps = {
   title: string; onPress: () => void; disabled?: boolean; secondary?: boolean; testID?: string;
@@ -67,24 +88,26 @@ function Action({ title, onPress, disabled, secondary, testID }: ActionProps) {
       disabled={disabled} onPress={onPress}
       style={({ pressed }) => [s.button, secondary && s.secondary, disabled && s.disabled, pressed && s.pressed]}
     >
-      <Text style={[s.actionText, secondary && { color: '#07665F', fontSize: 14 }, disabled && { color: muted }]}>{title}</Text>
+      <Text style={[s.actionText, secondary && s.secondaryText, disabled && { color: p.muted }]}>{title}</Text>
     </Pressable>
   );
 }
 
 function Summary({ visit }: { visit: Appointment }) {
   return (
-    <View style={s.group}>
-      <View style={[s.row, s.visitHeader]}>
-        <Text style={[s.time, s.shrink]}>{visit.slotLabel}</Text>
+    <View style={s.summary}>
+      <View style={s.row}>
+        <Text style={s.time}>{visit.slotLabel}</Text>
         <Status visit={visit} />
       </View>
-      <View style={s.row}>
-        <Text style={[s.name, s.shrink]}>{visit.patientName}</Text>
-        <Text style={s.reference}>№ {visitReference(visit.id)}</Text>
+      <View style={s.group}>
+        <View style={s.row}>
+          <Text style={[s.name, s.shrink]}>{visit.patientName}</Text>
+          <Text style={s.reference}>№ {visitReference(visit.id)}</Text>
+        </View>
+        <Text style={s.body}>{visit.serviceName}</Text>
+        <Text style={s.caption}>{visit.clinicName} · {visit.doctorName}</Text>
       </View>
-      <Text style={s.body}>{visit.serviceName}</Text>
-      <Text style={s.caption}>{visit.clinicName} · {visit.doctorName}</Text>
     </View>
   );
 }
@@ -92,6 +115,7 @@ function Summary({ visit }: { visit: Appointment }) {
 type DoctorProps = { api: Api; onEditorState?: (state: 'idle' | 'dirty' | 'saving') => void };
 
 export default function Doctor({ api, onEditorState }: DoctorProps) {
+  const compact = useWindowDimensions().width < 360;
   const [visits, setVisits] = useState<Appointment[]>([]);
   const [catalog, setCatalog] = useState<Catalog>({ clinics: [], slots: [], services: [] });
   const [clinic, setClinic] = useState('');
@@ -112,7 +136,19 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
       setClinic(current => roster.clinics.some(c => c.id === current) ? current : roster.clinics[0]?.id ?? '');
       setVisits(result.appointments);
     } catch (e) {
-      if (request.current === version) setFailed(e instanceof Error ? e.message : 'Не удалось обновить список.');
+      if (request.current === version) {
+        const message = e instanceof Error ? e.message : 'Не удалось обновить список.';
+        if (/Сессия истекла|недоступно для этой роли/.test(message)) {
+          setVisits([]);
+          setCatalog({ clinics: [], slots: [], services: [] });
+          setClinic('');
+          setDay('');
+          setSelected(null);
+          setFailed('Нет доступа. Смените роль, чтобы открыть кабинет заново.');
+        } else {
+          setFailed(message);
+        }
+      }
     } finally {
       if (request.current === version) setLoading(false);
     }
@@ -131,8 +167,17 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
   const roster = visits.filter(v => clinic && v.clinicId === clinic);
   const slots = catalog.slots.filter(slot => slot.clinicId === clinic);
   const dates = new Map(slots.map(slot => [dayKey(slot.startsAt), slot.label.split(' · ')[0]]));
+  // A published visit may predate the catalog's open booking window.
+  const counts = new Map<string, number>();
+  for (const v of roster) {
+    const iso = dayKey(v.startsAt);
+    if (!iso) continue;
+    counts.set(iso, (counts.get(iso) ?? 0) + 1);
+    if (!dates.has(iso)) dates.set(iso, v.slotLabel.split(' · ')[0]);
+  }
   const date = dates.has(day) ? day : '';
-  const onDay = slots.filter(slot => dayKey(slot.startsAt) === date);
+  const onDay = slots.filter(slot => dayKey(slot.startsAt) === date)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const listed = roster.filter(v => !date || dayKey(v.startsAt) === date);
   const visit = roster.find(v => v.id === selected);
   if (visit) {
@@ -150,7 +195,7 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
 
   return (
     <FlatList
-      style={s.screen} contentContainerStyle={s.page} data={listed}
+      style={s.screen} contentContainerStyle={[s.page, compact && s.compact]} data={listed}
       keyExtractor={v => String(v.id)} refreshing={loading} onRefresh={refresh}
       ListHeaderComponent={
         <View style={s.section}>
@@ -160,39 +205,58 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
           </View>
           {failed ? <Text accessibilityRole="alert" style={s.error}>{failed} Обновите расписание.</Text> : null}
           {!!catalog.clinics.length && <>
-            <View style={s.row}>
-              <Text style={s.subheading}>Доступные клиники</Text>
+            <View style={s.calendar}>
               {catalog.clinics.map(c => (
-                <Choice clinic key={c.id} title={c.name} selected={clinic === c.id}
-                  onPress={() => { setClinic(c.id); setDay(''); }} />
+                <Pressable key={c.id} testID={'doctor-site-' + c.id}
+                  accessibilityRole="radio" aria-checked={clinic === c.id}
+                  style={({ pressed }) => [s.clinic, pressed && s.pressed]}
+                  onPress={() => { setClinic(c.id); setDay(''); }}
+                >
+                  <ClinicMark />
+                  <View style={s.clinicText}>
+                    <Text style={s.subheading}>{c.name}</Text>
+                    <Text style={s.caption}>{c.address}</Text>
+                  </View>
+                  {catalog.clinics.length > 1 && (
+                    <View accessible={false} style={[s.radio, clinic === c.id && s.radioActive]} />
+                  )}
+                </Pressable>
               ))}
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.days}>
-              <Choice title="Все даты" selected={!date} onPress={() => setDay('')} />
-              {Array.from(dates, ([iso, name]) => (
-                <Choice key={iso} title={name} selected={date === iso} onPress={() => setDay(iso)} />
-              ))}
-            </ScrollView>
-            {date ? <View style={s.group}>
-              <Text style={s.caption}>Расписание · время клиники (UTC+5)</Text>
-              <View style={s.slotGrid}>
+              <View style={s.calendarHeader}>
+                <Text style={s.subheading}>Расписание</Text>
+                <Text style={s.caption}>Время клиники · UTC+5</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                style={s.rail} contentContainerStyle={s.days}>
+                <DateChoice title="Все даты" count={roster.length} selected={!date} onPress={() => setDay('')} />
+                {Array.from(dates, ([iso, name]) => (
+                  <DateChoice key={iso} title={weekdays[new Date(iso + 'T12:00:00Z').getUTCDay()] + ', ' + name}
+                    count={counts.get(iso) ?? 0} selected={date === iso} onPress={() => setDay(iso)} />
+                ))}
+              </ScrollView>
+              {!!date && (onDay.length ? <View style={s.slotGrid}>
                 {onDay.map(slot => (
                   <Text key={slot.id} style={[s.slot, slot.available && s.openSlot]}>
                     {slot.startsAt.slice(11, 16)}{slot.available ? ' свободно' : ' занято'}
                   </Text>
                 ))}
-              </View>
-            </View> : <Text style={s.caption}>Записей: {listed.length} · Выберите дату, чтобы посмотреть свободное время.</Text>}
+              </View> : <Text style={s.caption}>Расписание на эту дату недоступно.</Text>)}
+            </View>
+            <View style={s.row}>
+              <Text style={s.subheading} accessibilityRole="header">Журнал приёмов</Text>
+              <Text style={s.caption}>{recordCount(listed.length)}</Text>
+            </View>
           </>}
         </View>
       }
       ListEmptyComponent={
-        loading ? <ActivityIndicator accessibilityLabel="Загружаем приёмы" color={teal} size="large" /> : failed ? undefined : (
+        loading ? <ActivityIndicator accessibilityLabel="Загружаем приёмы" color={p.doctor} size="large" /> : failed ? undefined : (
           <View style={s.card}>
-            <Text style={s.name}>Записей пока нет</Text>
-            <Text style={s.body}>{clinic
+            <Text style={s.name}>{date ? 'На эту дату записей нет' : 'Записей пока нет'}</Text>
+            <Text style={s.body}>{date ? 'Выберите другую дату или откройте все записи.' : clinic
               ? 'В режиме пациента запишитесь в выбранную клинику, затем вернитесь и обновите расписание врача.'
               : 'Врач не имеет доступа к клиникам.'}</Text>
+            {!!date && <Action title="Все даты" secondary onPress={() => setDay('')} />}
           </View>
         )
       }
@@ -204,7 +268,10 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
           style={({ pressed }) => [s.card, pressed && s.pressed, (failed || loading) && s.faded]}
         >
           <Summary visit={item} />
-          <Text style={[s.link, s.protocolLink]}>{item.status === 'published' ? 'Посмотреть протокол' : 'Открыть протокол'} ›</Text>
+          <View style={s.protocolLink}>
+            <Text style={[s.link, s.shrink]}>{item.status === 'published' ? 'Посмотреть протокол' : 'Открыть протокол'}</Text>
+            <View accessible={false} style={s.chevron} />
+          </View>
         </Pressable>
       )}
     />
@@ -214,6 +281,8 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
 type EditorProps = DoctorProps & { visit: Appointment; history: Appointment[]; back: () => void; recheck: () => void; onSaved: (v: Appointment) => void };
 
 function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: EditorProps) {
+  const compact = useWindowDimensions().width < 360;
+  const [focus, setFocus] = useState<keyof Protocol | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [protocol, setProtocol] = useState(() => readProtocol(visit.note));
   const note = formatProtocol(protocol);
@@ -282,7 +351,7 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
 
   return (
     <View style={s.screen}>
-      <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentContainerStyle={[s.page, compact && s.compact]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={s.section}>
           <View style={s.row}>
             <Action title="‹ Приёмы" onPress={leave} secondary disabled={saving} testID="doctor-back" />
@@ -292,9 +361,10 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
         <View style={s.card}>
           <Summary visit={visit} />
           <Pressable testID="doctor-history" accessibilityRole="button"
-            accessibilityState={{ expanded: showHistory }} style={s.history}
+            aria-expanded={showHistory} style={s.history}
             onPress={() => setShowHistory(v => !v)}>
-            <Text style={s.link}>{showHistory ? 'Скрыть историю' : 'История обращений'} · {history.length}</Text>
+            <Text style={[s.link, s.shrink]}>{showHistory ? 'Скрыть историю' : 'История обращений'} · {history.length}</Text>
+            <View accessible={false} style={[s.chevron, showHistory ? s.up : s.down]} />
           </Pressable>
           {showHistory && (history.length ? history.map(item => (
             <View key={item.id} style={[s.group, s.preview]}>
@@ -308,7 +378,14 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
           <Text style={s.noticeText}>Учебный шаблон · Без отправки в MyDoc</Text>
           {published ? (
             <>
-              <Text selectable style={s.body}>{visit.note}</Text>
+              <View style={s.group}>
+                <Text style={s.subheading}>Итог визита</Text>
+                <Text selectable style={s.body}>{protocol.summary || 'Текст недоступен'}</Text>
+              </View>
+              {!!protocol.next && <View style={s.group}>
+                <Text style={s.subheading}>Следующий шаг</Text>
+                <Text selectable style={s.body}>{protocol.next}</Text>
+              </View>}
               <Text style={s.success} accessibilityLiveRegion="polite">Опубликовано для демопациента. Редактирование закрыто.</Text>
             </>
           ) : (
@@ -320,7 +397,9 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
                   testID="doctor-note" accessibilityLabel="Итог визита"
                   multiline maxLength={limit} textAlignVertical="top" editable={!saving && !needsCheck}
                   value={protocol.summary} onChangeText={summary => { setProtocol(p => ({ ...p, summary })); setError(''); }}
-                  placeholder="Что уточнили по записи?" placeholderTextColor="#536F74" selectionColor={teal} style={s.field}
+                  placeholder="Что уточнили по записи?" placeholderTextColor={p.muted} selectionColor={p.doctor}
+                  onFocus={() => setFocus('summary')} onBlur={() => setFocus(null)}
+                  style={[s.field, focus === 'summary' && s.focused]}
                 />
               </View>
               <View style={s.group}>
@@ -331,13 +410,15 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
                   value={protocol.next} onChangeText={next => {
                     setProtocol(p => ({ ...p, next: next.replace(/[\r\n]+/g, ' ') })); setError('');
                   }}
-                  placeholder="Что сделать пациенту?" placeholderTextColor="#536F74" selectionColor={teal} style={[s.field, s.single]}
+                  placeholder="Что сделать пациенту?" placeholderTextColor={p.muted} selectionColor={p.doctor}
+                  onFocus={() => setFocus('next')} onBlur={() => setFocus(null)}
+                  style={[s.field, s.single, focus === 'next' && s.focused]}
                 />
               </View>
               <View style={s.row}>
                 {!note ? (
                   <Action title="Вставить пример" secondary disabled={saving || needsCheck} onPress={() => setProtocol(example)} testID="doctor-example" />
-                ) : <Text style={[s.caption, s.shrink, s.stateLabel, dirty ? s.unsaved : s.saved]}>{needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</Text>}
+                ) : <Text style={[s.caption, s.shrink, s.stateLabel, needsCheck || dirty ? s.unsaved : s.saved]}>{needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</Text>}
                 <Text style={s.counter}>{note.length}/{limit}</Text>
               </View>
               {error || invalid ? <Text style={s.error} accessibilityRole="alert">{error || invalid}</Text> : null}
@@ -346,10 +427,10 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
                 <Action title="Обновить список приёмов" secondary onPress={recheck} testID="doctor-recheck" />
               </> : <Text style={s.caption}>{ready ? 'Пока пациент не видит черновик.' : 'Сначала сохраните черновик. Пациент его не увидит.'}</Text>}
               <Action
-                title={saving ? 'Сохраняем…' : 'Сохранить черновик'} testID="doctor-draft"
+                title={saving && !ready ? 'Сохраняем…' : 'Сохранить черновик'} testID="doctor-draft"
                 secondary={ready} disabled={saving || needsCheck || !dirty || !note || !!invalid} onPress={() => void save(false)}
               />
-              <Action title="Опубликовать" testID="doctor-publish" disabled={!ready || saving || needsCheck}
+              <Action title={saving && ready ? 'Публикуем…' : 'Опубликовать'} testID="doctor-publish" disabled={!ready || saving || needsCheck}
                 onPress={() => { Keyboard.dismiss(); setDialog('publish'); }} />
             </>
           )}
@@ -381,80 +462,117 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: canvas },
-  page: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 16, paddingBottom: 32 },
-  section: { gap: 12, marginBottom: 14 },
+  screen: { flex: 1, backgroundColor: p.canvas },
+  page: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 32 },
+  compact: { paddingHorizontal: 14 },
+  section: { gap: 14, marginBottom: 12 },
+  calendar: {
+    backgroundColor: p.surface, borderRadius: shape.card, borderWidth: 1, borderColor: p.line,
+    paddingHorizontal: 16, paddingBottom: 16, paddingTop: 12, gap: 12, overflow: 'hidden',
+  },
+  clinic: { flexDirection: 'row', minHeight: 48, alignItems: 'center', gap: 12 },
+  clinicMark: {
+    width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 14, backgroundColor: p.doctorTint,
+  },
+  building: { width: 18, height: 22, borderRadius: 4, borderWidth: 2, borderColor: p.doctor, alignItems: 'center' },
+  cross: { position: 'absolute', top: 6, width: 8, height: 2, backgroundColor: p.doctor, borderRadius: 1 },
+  vertical: { transform: [{ rotate: '90deg' }] },
+  door: { position: 'absolute', bottom: 0, width: 6, height: 5, backgroundColor: p.doctor, borderTopLeftRadius: 2, borderTopRightRadius: 2 },
+  clinicText: { flex: 1, gap: 2 },
+  radio: { width: 20, height: 20, borderWidth: 1, borderColor: p.muted, borderRadius: 10 },
+  radioActive: { borderColor: p.doctor, borderWidth: 6 },
+  calendarHeader: {
+    paddingTop: 12, borderTopColor: p.line, borderTopWidth: 1, flexDirection: 'row',
+    alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 8, rowGap: 2,
+  },
+  rail: { flexGrow: 0, marginHorizontal: -16 },
+  days: { gap: 8, paddingHorizontal: 16 },
+  choice: {
+    minHeight: 62, minWidth: 86, justifyContent: 'center', alignItems: 'center', gap: 2,
+    paddingVertical: 9, paddingHorizontal: 12, borderRadius: shape.button, borderWidth: 1,
+    backgroundColor: p.surface, borderColor: p.line,
+  },
+  chosen: { backgroundColor: p.doctor, borderColor: p.doctor },
+  choiceText: { color: p.heading, fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  choiceCount: { color: p.muted, fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  inverse: { color: p.surface },
+  slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  slot: {
+    flexGrow: 1, flexBasis: '45%', minWidth: 114, backgroundColor: p.canvas, color: p.muted,
+    borderRadius: shape.input, paddingVertical: 9, paddingHorizontal: 4, textAlign: 'center',
+    fontSize: 13, lineHeight: 19, fontWeight: '600', fontVariant: ['tabular-nums'],
+  },
+  openSlot: { backgroundColor: p.successTint, color: p.success },
   card: {
-    gap: 12, backgroundColor: '#FFFFFF', borderRadius: 18, borderColor: stroke,
+    gap: 14, backgroundColor: p.surface, borderRadius: shape.card, borderColor: p.line,
     borderWidth: 1, padding: 16, marginBottom: 12,
   },
   group: { gap: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
+  summary: { gap: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 6, flexWrap: 'wrap' },
   shrink: { flexShrink: 1 },
-  title: { color: ink, fontSize: 23, lineHeight: 30, fontWeight: '700', letterSpacing: -0.5 },
-  name: { color: ink, fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3 },
-  subheading: { color: ink, fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  visitHeader: { marginBottom: 4 },
-  reference: { fontSize: 13, lineHeight: 19, fontWeight: '600', color: muted, letterSpacing: 0.35, fontVariant: ['tabular-nums'] },
-  time: { color: darkTeal, fontSize: 16, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  body: { color: ink, fontSize: 16, lineHeight: 23 },
-  caption: { color: muted, fontSize: 14, lineHeight: 20 },
-  counter: { color: muted, fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
+  title: { color: p.heading, fontSize: 28, lineHeight: 35, fontWeight: '700', letterSpacing: -0.7 },
+  name: { color: p.heading, fontSize: 20, lineHeight: 26, fontWeight: '700', letterSpacing: -0.35 },
+  subheading: { color: p.heading, fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  reference: { fontSize: 13, lineHeight: 19, fontWeight: '500', color: p.muted, fontVariant: ['tabular-nums'] },
+  time: { color: p.doctor, fontSize: 16, lineHeight: 21, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  body: { color: p.body, fontSize: 15, lineHeight: 22, fontWeight: '400' },
+  caption: { color: p.muted, fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  counter: { color: p.muted, fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
   success: {
-    color: '#075C50', backgroundColor: '#E0F5EC', borderRadius: 12, padding: 12,
-    fontWeight: '600', fontSize: 15, lineHeight: 21,
+    color: p.success, backgroundColor: p.successTint, borderRadius: shape.input, padding: 12,
+    fontWeight: '600', fontSize: 15, lineHeight: 22,
   },
-  error: { color: '#8B2634', backgroundColor: '#FFF0F1', borderRadius: 10, padding: 12, fontSize: 15, lineHeight: 21 },
-  history: { minHeight: 44, justifyContent: 'center', borderTopWidth: 1, borderTopColor: stroke, paddingTop: 6 },
-  days: { gap: 6 },
-  choice: {
-    minHeight: 44, justifyContent: 'center', paddingHorizontal: 11, paddingVertical: 6,
-    borderRadius: 13, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: stroke,
+  error: { color: p.error, backgroundColor: p.errorTint, borderRadius: shape.input, padding: 12, fontSize: 15, lineHeight: 22 },
+  history: {
+    minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+    borderTopWidth: 1, borderTopColor: p.line, paddingTop: 10, paddingRight: 5,
   },
-  chosen: { backgroundColor: deep, borderColor: deep },
-  siteChosen: { backgroundColor: '#E0F3EF', borderColor: '#92CCC1' },
-  choiceText: { color: ink, fontSize: 14, fontWeight: '600', lineHeight: 20 },
-  slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  slot: {
-    flexGrow: 1, flexBasis: '45%', minWidth: 120, backgroundColor: '#E3EBED', color: '#3D5660',
-    borderRadius: 10, paddingVertical: 8, paddingHorizontal: 6, textAlign: 'center',
-    fontSize: 14, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'],
+  noticeText: {
+    color: p.doctor, backgroundColor: p.doctorTint, borderRadius: shape.input,
+    paddingHorizontal: 12, paddingVertical: 9, fontSize: 13, lineHeight: 19, fontWeight: '500',
   },
-  openSlot: { backgroundColor: '#DDF3EB', color: '#035C4C' },
-  noticeText: { color: '#734709', fontSize: 14, lineHeight: 20, fontWeight: '500' },
   stateLabel: { fontWeight: '600' },
-  unsaved: { color: '#834600' },
-  saved: { color: darkTeal },
+  unsaved: { color: p.warning },
+  saved: { color: p.success },
   tag: {
     flexDirection: 'row', alignItems: 'center', maxWidth: '100%', gap: 6,
     borderRadius: 20, paddingVertical: 5, paddingHorizontal: 10,
   },
-  tagText: { flexShrink: 1, fontWeight: '700', fontSize: 13, lineHeight: 18 },
-  green: { backgroundColor: '#08665A' },
-  blue: { backgroundColor: '#E8F0FD' },
-  amber: { backgroundColor: '#FFF0CB' },
-  check: { width: 10, height: 6, marginTop: -2, borderColor: '#FFFFFF', borderBottomWidth: 2, borderLeftWidth: 2, transform: [{ rotate: '-45deg' }] },
-  pendingDot: { width: 9, height: 9, borderRadius: 5, borderWidth: 2, borderColor: '#925100' },
-  bookedDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#37699C' },
+  tagText: { flexShrink: 1, fontWeight: '600', fontSize: 13, lineHeight: 19 },
+  check: { width: 10, height: 6, marginTop: -2, borderColor: p.success, borderBottomWidth: 2, borderLeftWidth: 2, transform: [{ rotate: '-45deg' }] },
+  dot: { width: 7, height: 7, borderRadius: 4 },
   button: {
-    minHeight: 48, maxWidth: '100%', paddingHorizontal: 14, paddingVertical: 11,
-    justifyContent: 'center', alignItems: 'center', borderRadius: 13, backgroundColor: teal,
+    minHeight: 50, maxWidth: '100%', paddingHorizontal: 16, paddingVertical: 12,
+    justifyContent: 'center', alignItems: 'center', borderRadius: shape.button, backgroundColor: p.doctor,
   },
-  secondary: { minHeight: 44, paddingVertical: 9, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: stroke },
-  actionText: { maxWidth: '100%', color: '#FFFFFF', fontWeight: '700', fontSize: 15, lineHeight: 21, textAlign: 'center' },
-  link: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: darkTeal },
-  protocolLink: { paddingTop: 12, borderTopWidth: 1, borderTopColor: stroke },
-  disabled: { backgroundColor: '#E8EFEE' },
-  pressed: { opacity: 0.72 },
+  secondary: { minHeight: 48, paddingVertical: 10, backgroundColor: p.surface, borderWidth: 1, borderColor: p.line },
+  actionText: { maxWidth: '100%', color: p.surface, fontWeight: '600', fontSize: 16, lineHeight: 21, textAlign: 'center' },
+  secondaryText: { color: p.doctor, fontSize: 15, lineHeight: 22 },
+  link: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: p.doctor },
+  protocolLink: {
+    paddingTop: 13, borderTopWidth: 1, borderTopColor: p.line, paddingRight: 5, gap: 8,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+  },
+  chevron: {
+    width: 9, height: 9, borderTopWidth: 2, borderRightWidth: 2, borderColor: p.doctor,
+    transform: [{ rotate: '45deg' }],
+  },
+  down: { transform: [{ rotate: '135deg' }] },
+  up: { transform: [{ rotate: '-45deg' }] },
+  disabled: { backgroundColor: '#EDF0F6', borderColor: '#EDF0F6' },
+  pressed: { opacity: 0.76 },
   faded: { opacity: 0.6 },
   field: {
-    borderRadius: 13, borderWidth: 1, borderColor: '#86A6A5', backgroundColor: '#FBFDFD',
-    padding: 12, minHeight: 78, maxHeight: 200, color: ink, fontSize: 16, lineHeight: 23,
+    borderRadius: shape.input, borderWidth: 1, borderColor: '#8C95A7', backgroundColor: p.surface,
+    padding: 12, minHeight: 94, maxHeight: 200, color: p.body, fontSize: 16, lineHeight: 22,
   },
+  focused: { borderColor: p.doctor, borderWidth: 2, padding: 11 },
   single: { minHeight: 50 },
-  overlay: { flex: 1, backgroundColor: 'rgba(7,33,36,0.60)', justifyContent: 'center', alignItems: 'center', padding: 16 },
-  dialog: { maxHeight: '92%', width: '100%', maxWidth: 480, backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, gap: 12 },
+  overlay: { flex: 1, backgroundColor: 'rgba(6,20,52,0.48)', justifyContent: 'center', alignItems: 'center', padding: 16 },
+  dialog: { maxHeight: '92%', width: '100%', maxWidth: 480, backgroundColor: p.surface, borderRadius: shape.card, padding: 20, gap: 12 },
   modalBody: { flexGrow: 0, flexShrink: 1 },
   modalContent: { gap: 12 },
-  preview: { backgroundColor: canvas, padding: 12, borderRadius: 12 },
+  preview: { backgroundColor: p.canvas, padding: 12, borderRadius: shape.input },
 });

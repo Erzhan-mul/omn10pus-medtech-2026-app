@@ -1,18 +1,28 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, AppState, BackHandler, Pressable, RefreshControl, ScrollView,
-  StyleSheet, Text, View,
+  StyleSheet, useWindowDimensions, View,
 } from 'react-native';
+import { Text } from './typography';
+import { PatientNav } from './PatientNav';
+import { palette as p, shape } from './theme';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
 import {
   awaitingRead, groupVisits, matchesSelection, publishedNote, timingText, unresolvedSelections, visitsWithReceipts,
   type Period, type Receipt, type Selection,
 } from '../visit-status';
 
-type Screen = 'schedule' | 'visits' | 'review';
+type Screen = 'home' | 'schedule' | 'visits' | 'profile' | 'review';
+const titles: Record<Screen, string> = {
+  home: 'Главная', schedule: 'Запись на приём', visits: 'Мои приёмы', profile: 'Профиль', review: 'Проверьте запись',
+};
 type Notice = { kind: 'ok' | 'error'; text: string };
-const ink = '#102B35', deep = '#0D353B', teal = '#087D73';
-const muted = '#48636B', line = '#DCE9E8', canvas = '#F2F7F7';
+
+// The calendar must keep the clinic's day even when the phone is abroad.
+const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+function dateBadge(day: string) {
+  return dayNames[new Date(day + 'T00:00:00Z').getUTCDay()] ?? '';
+}
 
 // An unknown or ambiguous clinic must never leak into the selected clinic's list.
 function belongsTo(visit: Appointment, site: Clinic, data: Catalog) {
@@ -47,8 +57,8 @@ function Heading({ children, step }: { children: React.ReactNode; step?: number 
   );
 }
 
-function CalendarMark({ light = false }: { light?: boolean }) {
-  const color = light ? '#93E4D4' : teal;
+function CalendarMark() {
+  const color = p.patient;
   return (
     <View style={[s.calendar, { borderColor: color }]} accessible={false}>
       <View style={[s.binding, { left: 3, backgroundColor: color }]} />
@@ -126,7 +136,13 @@ function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; pe
   );
 }
 
-export default function Patient({ api }: { api: Api }) {
+type PatientProps = {
+  api: Api;
+  name?: string;
+  onBookingState?: (state: 'idle' | 'saving') => void;
+};
+
+export default function Patient({ api, name = 'Пациент', onBookingState }: PatientProps) {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const request = useRef(0);
   const lock = useRef(false);
@@ -138,6 +154,9 @@ export default function Patient({ api }: { api: Api }) {
   const [siteId, setSite] = useState('');
   const [serviceId, setService] = useState('');
   const [slotId, setSlot] = useState('');
+  const [dayId, setDay] = useState('');
+  const [conflict, setConflict] = useState<Selection | null>(null);
+  const { width } = useWindowDimensions();
   const [refreshing, setRefreshing] = useState(true);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -149,6 +168,7 @@ export default function Patient({ api }: { api: Api }) {
   const open = (next: Screen) => {
     if (lock.current) return;
     if (!stale) setNotice(null);
+    setConflict(null);
     setAsOf(Date.now());
     setScreen(next);
     setSlot('');
@@ -177,6 +197,8 @@ export default function Patient({ api }: { api: Api }) {
           setRows([]);
           setReceipts([]);
           setUnresolved([]);
+          setDay('');
+          setConflict(null);
           setScreen('schedule');
           setSlot('');
           setNotice({ kind: 'error', text: 'Нет доступа. Нажмите «Сменить роль» и войдите снова.' });
@@ -214,14 +236,23 @@ export default function Patient({ api }: { api: Api }) {
   const service = services.find(v => v.id === serviceId) ?? services[0];
   const checking = unresolved.filter(choice => choice.site.id === site?.id);
   const slots = siteSlots.filter(x => x.serviceId === service?.id && x.available &&
+    x.id !== conflict?.slot.id &&
     !checking.some(choice => choice.slot.id === x.id) &&
     !visits.some(a => a.slotId === x.id)).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const selected = slots.find(x => x.id === slotId);
+  const days = byDay(slots);
+  const currentDay = days.find(([day]) => day === dayId) ?? days[0];
+  const currentSlots = currentDay?.[1] ?? [];
+  const alternative = conflict && conflict.site.id === site?.id && conflict.service.id === service?.id
+    ? [...slots].sort((a, b) => {
+        const target = Date.parse(conflict.slot.startsAt);
+        return Math.abs(Date.parse(a.startsAt) - target) - Math.abs(Date.parse(b.startsAt) - target);
+      })[0] : undefined;
   const mine = data && site ? visits.filter(v => belongsTo(v, site, data)) : [];
   const { upcoming, past, undated } = groupVisits(mine, asOf);
   const nextStart = upcoming[0]?.startsAt;
   useEffect(() => {
-    if (screen !== 'visits' || !nextStart) return;
+    if ((screen !== 'visits' && screen !== 'home') || !nextStart) return;
     // Advance the visible group at the start time, without polling the network.
     const delay = Math.max(1, Math.min(86_400_000, Date.parse(nextStart) - Date.now()));
     const timer = setTimeout(() => setAsOf(Date.now()), delay);
@@ -230,14 +261,25 @@ export default function Patient({ api }: { api: Api }) {
   const review = screen === 'review';
   const busy = sending || refreshing;
 
+  function chooseTime(slot: Slot) {
+    if (busy || stale || lock.current) return;
+    setDay(slot.startsAt.slice(0, 10));
+    setSlot(slot.id);
+    setNotice(null);
+    setScreen('review');
+    top();
+  }
+
   async function confirm() {
     if (!selected || !site || !service || lock.current || stale || busy) return;
     lock.current = true;
+    onBookingState?.('saving');
     setSending(true);
     setNotice(null);
     const n = ++request.current;
     const choice = { slot: selected, site, service };
     let result: Notice | null = null;
+    let occupied = false;
     try {
       const { appointment } = await api.book(selected.id);
       if (n !== request.current) return;
@@ -249,328 +291,494 @@ export default function Patient({ api }: { api: Api }) {
     } catch (error) {
       if (n !== request.current) return;
       // A lost response is ambiguous: reconcile by reading, never replay the POST.
-      const conflict = error instanceof Error && error.message.startsWith('Время уже занято');
-      if (conflict) {
-        result = { kind: 'error', text: 'Это время уже занято. Выберите другое окно в разделе «Записаться».' };
+      occupied = error instanceof Error && error.message.startsWith('Время уже занято');
+      if (occupied) {
+        setConflict(choice);
+        result = { kind: 'error', text: 'Это время уже занято. Филиал и услуга сохранены.' };
       } else {
         // A stale catalog read must not make this slot bookable again in this session.
         setUnresolved(previous => [...previous, choice]);
       }
     } finally {
       lock.current = false;
-      if (n === request.current) setSending(false);
+      if (n === request.current) {
+        setSending(false);
+        onBookingState?.('idle');
+      }
     }
     setSlot('');
-    setScreen('visits');
+    if (!occupied) setConflict(null);
+    setScreen(occupied ? 'schedule' : 'visits');
     top();
     void refresh(result);
   }
 
   return (
-    <ScrollView ref={scroll} style={s.page} contentContainerStyle={s.content}
-      refreshControl={<RefreshControl refreshing={refreshing && !!data} tintColor={teal}
-        enabled={!sending} onRefresh={() => void refresh()} />}>
-      <View style={s.spread}>
-        <Text style={s.title} accessibilityRole="header">{review ? 'Подтверждение' : 'Мой кабинет'}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Обновить данные"
-          accessibilityState={{ disabled: busy, busy: refreshing }} disabled={busy}
-          testID="patient-refresh" onPress={() => void refresh()} style={s.refresh}>
-          <Text style={s.link}>{refreshing ? 'Обновление…' : 'Обновить'}</Text>
-        </Pressable>
-      </View>
-      {!review && (
-        <View style={s.tabs}>
-          {(['schedule', 'visits'] as const).map(key => (
-            <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: screen === key }}
-              testID={'patient-tab-' + key} onPress={() => open(key)}
-              style={({ pressed }) => [s.tab, screen === key && s.tabActive, pressed && s.pressed]}>
-              <Text style={[s.tabText, screen === key && s.white]}>
-                {key === 'schedule' ? 'Записаться' : 'Мои приёмы'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
-      {notice && (
-        <View accessibilityRole="alert" accessibilityLiveRegion="polite"
-          style={[s.message, notice.kind === 'error' && s.warning]}>
-          {notice.kind === 'ok' && (
-            <View style={s.seal} accessible={false}>
-              <View style={s.tick} />
-            </View>
-          )}
-          <Text style={notice.kind === 'ok' ? s.receipt : s.error}>{notice.text}</Text>
-        </View>
-      )}
-      {!review && !refreshing && !stale && receipts.some(r => r.choice.site.id === site?.id) && (
-        <Text style={s.advisory} testID="patient-syncing" accessibilityLiveRegion="polite">
-          Квитанция получена, но список на демостенде ещё не обновился. Не повторяйте запись. Нажмите «Обновить».
-        </Text>
-      )}
-      {!review && !refreshing && checking.map(({ slot, service: requested }) => (
-        <View key={slot.id} accessibilityRole="alert" style={[s.message, s.warning]} testID="patient-unconfirmed">
-          <Text style={s.error}>
-            Статус записи неизвестен: {requested.name}, {slot.label}. Не отправляйте её повторно. Нажмите «Обновить», чтобы проверить список приёмов.
-          </Text>
-        </View>
-      ))}
-      {!data && refreshing && <ActivityIndicator size="large" color={teal} accessibilityLabel="Загрузка расписания" />}
-      {data && !site && <Text style={s.body}>Доступных клиник пока нет.</Text>}
-      {site && !review && (
-        <View style={s.section}>
-          <Heading step={screen === 'schedule' ? 1 : undefined}>Клиника и филиал</Heading>
-          <View style={s.flow}>
-            {sites.map(c => {
-              const active = site.id === c.id;
-              return (
-                <Pressable key={c.id} accessibilityRole="radio" accessibilityState={{ checked: active }}
-                  accessibilityLabel={c.name + ', ' + c.address} testID={'patient-clinic-' + c.id}
-                  onPress={() => { setSite(c.id); setService(''); setSlot(''); if (!stale) setNotice(null); }}
-                  style={({ pressed }) => [s.clinic, active && s.chosen, pressed && s.pressed]}>
-                  <Text style={[s.strong, active && s.activeText]}>{active ? '✓ ' : ''}{c.name}</Text>
-                  <Text style={s.caption}>{c.address}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      )}
-      {site && screen === 'schedule' && (
-        <>
-          <View style={s.section}>
-            <Heading step={2}>Услуга</Heading>
-            <View style={s.flow}>
-              {services.map(v => (
-                <Pressable key={v.id} accessibilityRole="radio"
-                  accessibilityState={{ checked: service?.id === v.id }} testID={'patient-service-' + v.id}
-                  onPress={() => { setService(v.id); setSlot(''); if (!stale) setNotice(null); }}
-                  style={({ pressed }) => [s.option, service?.id === v.id && s.chosen, pressed && s.pressed]}>
-                  <Text style={[s.optionText, service?.id === v.id && s.activeText]}>
-                    {service?.id === v.id ? '✓ ' : ''}{v.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            {!services.length && <Text style={s.body}>Для этого филиала нет расписания.</Text>}
-          </View>
-          {!!service && (
-            <View style={s.section}>
-              <Heading step={3}>Свободное время</Heading>
-              <Text style={s.hint}>Время клиники (UTC+5). Выберите врача и время.</Text>
-              {!slots.length && <Text style={s.body}>Свободных окон нет. Выберите другую услугу или филиал.</Text>}
-              {byDay(slots).map(([day, group]) => (
-                <View key={day} style={s.card}>
-                  <View style={s.dayRow}>
-                    <CalendarMark />
-                    <Text style={s.day}>{group[0].label.split('·')[0].trim() || day}</Text>
-                  </View>
-                  {[...new Set(group.map(slot => slot.doctorName))].map(name => (
-                    <View key={name} style={s.group}>
-                      <Text style={s.clinician}>{name}</Text>
-                      <View style={s.flow}>
-                        {group.filter(x => x.doctorName === name).map(slot => (
-                          <Pressable key={slot.id} accessibilityRole="button" disabled={busy || stale}
-                            accessibilityLabel={name + ', ' + slot.label}
-                            accessibilityHint="Открыть подтверждение записи" testID={'patient-slot-' + slot.id}
-                            onPress={() => { setSlot(slot.id); setScreen('review'); setNotice(null); top(); }}
-                            style={({ pressed }) => [s.time, (busy || stale) && s.disabled, pressed && s.pressed]}>
-                            <Text style={s.timeText}>{slot.startsAt.slice(11, 16)}</Text>
-                          </Pressable>
-                        ))}
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              ))}
-            </View>
-          )}
-        </>
-      )}
-      {review && (
-        <View style={s.section}>
-          <Heading>Проверьте запись</Heading>
-          {selected && site && service ? (
-            <>
-              <View style={s.reviewCard}>
-                <View style={s.reviewHeader}>
-                  <CalendarMark light />
-                  <Text style={s.reviewDate}>{selected.label}</Text>
-                </View>
-                <View style={s.reviewDetails}>
-                  <View style={s.detail}>
-                    <Text style={s.strong}>{service.name}</Text>
-                    <Text style={s.body}>{selected.doctorName}</Text>
-                  </View>
-                  <View style={s.divider} />
-                  <View style={s.detail}>
-                    <Text style={s.strong}>{site.name}</Text>
-                    <Text style={s.body}>{site.address}</Text>
-                  </View>
-                </View>
-              </View>
-              <Text style={s.advisory}>
-                Это учебная запись. Она не создаёт визит в настоящей клинике.
-                {site.id === 'south' && ' Врач из демо видит только записи филиала «Север». Для показа обеих ролей выберите «Север».'}
-              </Text>
-              <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || stale, busy: sending }}
-                disabled={busy || stale} onPress={() => void confirm()} testID="patient-confirm"
-                style={({ pressed }) => [s.cta, (busy || stale) && s.disabled, pressed && s.pressed]}>
-                {sending && <ActivityIndicator size="small" color="white" />}
-                <Text style={s.ctaText}>{sending ? 'Подтверждаем…' : 'Подтвердить запись'}</Text>
-              </Pressable>
-            </>
-          ) : (
-            <Text style={s.body}>Окно больше недоступно. Выберите другое время.</Text>
-          )}
-          <Pressable accessibilityRole="button" disabled={sending} onPress={() => open('schedule')}
-            style={s.back} testID="patient-change-time">
-            <Text style={s.link}>Изменить выбор</Text>
+    <>
+      <ScrollView ref={scroll} style={s.page} contentContainerStyle={[s.content, width < 370 && s.narrow]}
+        refreshControl={<RefreshControl refreshing={refreshing && !!data} tintColor={p.patient}
+          enabled={!sending} onRefresh={() => void refresh()} />}>
+        <View style={s.spread}>
+          <Text style={s.title} accessibilityRole="header">{titles[screen]}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Обновить данные"
+            accessibilityState={{ disabled: busy, busy: refreshing }} disabled={busy}
+            testID="patient-refresh" onPress={() => void refresh()} style={({pressed}) => [s.refreshIcon, pressed && s.pressed]}>
+            {refreshing ? <ActivityIndicator size="small" color={p.patient} /> : (
+              <View style={s.refreshCircle} accessible={false}><View style={s.refreshArrow} /></View>
+            )}
           </Pressable>
         </View>
-      )}
-      {site && screen === 'visits' && (
-        <>
-          <View style={s.section} testID="patient-upcoming">
-            <Heading>Предстоящие приёмы</Heading>
-            {!upcoming.length && (
-              <View style={s.card}>
-                <Text style={s.body}>В этой клинике пока нет предстоящих приёмов.</Text>
-                <Pressable accessibilityRole="button" style={s.refresh} onPress={() => open('schedule')}>
-                  <Text style={s.link}>Выбрать время</Text>
-                </Pressable>
+        {notice && (
+          <View accessibilityRole="alert" accessibilityLiveRegion="polite"
+            style={[s.message, notice.kind === 'error' && s.failure]}>
+            {notice.kind === 'ok' && (
+              <View style={s.seal} accessible={false}>
+                <View style={s.tick} />
               </View>
             )}
-            {upcoming.map(v => <VisitCard key={v.id} item={v} site={site} period="upcoming" />)}
+            <Text style={notice.kind === 'ok' ? s.receipt : s.error}>{notice.text}</Text>
           </View>
-          {!!undated.length && (
-            <View style={s.section} testID="patient-undated">
-              <Heading>Время требует уточнения</Heading>
-              {undated.map(v => <VisitCard key={v.id} item={v} site={site} period="undated" />)}
+        )}
+        {screen === 'schedule' && !busy && !stale && alternative && (
+          <Pressable accessibilityRole="button" testID="patient-next-slot"
+            accessibilityLabel={'Другое время: ' + alternative.label + ', ' + alternative.doctorName}
+            onPress={() => chooseTime(alternative)}
+            style={({pressed}) => [s.suggestion, pressed && s.pressed]}>
+            <View style={s.grow}>
+              <Text style={s.tag}>Ближайшее свободное время</Text>
+              <Text style={s.strong}>{alternative.label}</Text>
+              <Text style={s.body}>{alternative.doctorName}</Text>
             </View>
-          )}
-          <View style={s.section} testID="patient-history">
-            <Heading>История записей</Heading>
-            {!past.length && <Text style={s.body}>В этой клинике пока нет прошлых записей.</Text>}
-            {past.map(v => <VisitCard key={v.id} item={v} site={site} period="past" />)}
+            <View style={s.chevron} />
+          </Pressable>
+        )}
+        {!review && !refreshing && !stale && receipts.some(r => r.choice.site.id === site?.id) && (
+          <Text style={s.advisory} testID="patient-syncing" accessibilityLiveRegion="polite">
+            Квитанция получена, но список на демостенде ещё не обновился. Не повторяйте запись. Нажмите «Обновить».
+          </Text>
+        )}
+        {!review && !refreshing && checking.map(({ slot, service: requested }) => (
+          <View key={slot.id} accessibilityRole="alert" style={[s.message, s.warning]} testID="patient-unconfirmed">
+            <Text style={s.warningText}>
+              Статус записи неизвестен: {requested.name}, {slot.label}. Не отправляйте её повторно. Нажмите «Обновить», чтобы проверить список приёмов.
+            </Text>
           </View>
-          {(site.bonusPoints != null || site.balanceDueKzt != null) && (
-            <View style={s.section}>
-              <Heading>Расчёты · {site.name}</Heading>
-              <View style={s.card}>
-                {site.bonusPoints != null && (
-                  <View style={s.spread}><Text style={s.body}>Бонусы</Text>
-                    <Text style={s.strong}>{site.bonusPoints}</Text></View>
+        ))}
+        {!data && refreshing && <ActivityIndicator size="large" color={p.patient} accessibilityLabel="Загрузка расписания" />}
+        {data && !site && <Text style={s.body}>Доступных клиник пока нет.</Text>}
+        {screen === 'home' && site && (
+          <View style={s.home} testID="patient-home">
+            <View style={s.reviewCard}>
+              <View style={s.reviewHeader}>
+                <CalendarMark />
+                <Text style={s.reviewDate}>Ближайший приём</Text>
+              </View>
+              <View style={s.reviewDetails}>
+                {upcoming[0] ? (
+                  <View style={s.detail}>
+                    <Text style={s.date}>{upcoming[0].slotLabel}</Text>
+                    <Text style={s.strong}>{upcoming[0].serviceName}</Text>
+                    <Text style={s.body}>{upcoming[0].doctorName}</Text>
+                  </View>
+                ) : (
+                  <Text style={s.body}>
+                    {checking.length ? 'Ждём подтверждения записи. Обновите список приёмов.'
+                      : 'В этом филиале пока нет предстоящих приёмов.'}
+                  </Text>
                 )}
-                {site.balanceDueKzt != null && (
-                  <View style={s.spread}><Text style={s.body}>К оплате</Text>
-                    <Text style={s.strong}>{site.balanceDueKzt.toLocaleString('ru-RU')} ₸</Text></View>
-                )}
-                <Text style={s.caption}>Демо-баланс этого филиала. Оплата не подключена.</Text>
+                <View style={s.divider} />
+                <View style={s.detail}>
+                  <Text style={s.strong}>{site.name}</Text>
+                  <Text style={s.caption}>{site.address}</Text>
+                </View>
               </View>
             </View>
-          )}
-        </>
-      )}
-    </ScrollView>
+            <Pressable testID="patient-home-schedule" accessibilityRole="button" disabled={busy || stale}
+              onPress={() => open('schedule')}
+              style={({pressed}) => [s.cta, (busy || stale) && s.disabled, pressed && s.pressed]}>
+              <Text style={s.ctaText}>{upcoming.length ? 'Записаться ещё' : 'Выбрать время'}</Text>
+            </Pressable>
+            <Pressable testID="patient-home-visits" accessibilityRole="button" disabled={busy}
+              onPress={() => open('visits')}
+              style={({pressed}) => [s.shortcut, busy && s.disabled, pressed && s.pressed]}>
+              <View style={s.grow}>
+                <Text style={s.strong}>Мои приёмы</Text>
+                <Text style={s.caption}>Записи, история и заметки врача</Text>
+              </View>
+              <View style={s.chevron} />
+            </Pressable>
+          </View>
+        )}
+        {screen === 'profile' && data && (
+          <View style={s.home} testID="patient-profile">
+            <View style={s.card}>
+              <View style={s.profileRow}>
+                <View style={s.avatar} accessible={false}>
+                  <Text style={s.initial}>{name.trim().charAt(0).toUpperCase() || 'П'}</Text>
+                </View>
+                <View style={s.grow}>
+                  <Text style={s.strong}>{name}</Text>
+                  <Text style={s.caption}>Демо-профиль пациента</Text>
+                </View>
+              </View>
+              <View style={s.divider} />
+              {site && (
+                <View style={s.detail}>
+                  <Text style={s.caption}>Выбранный филиал</Text>
+                  <Text style={s.strong}>{site.name}</Text>
+                  <Text style={s.body}>{site.address}</Text>
+                </View>
+              )}
+              <View style={s.detail}>
+                <Text style={s.caption}>Где хранятся записи</Text>
+                <Text style={s.strong}>{api.demoMode === 'offline' ? 'На этом устройстве' : 'На общем демостенде'}</Text>
+                <Text style={s.body}>
+                  {api.demoMode === 'offline'
+                    ? 'После перезапуска приложения локальные записи сбросятся.'
+                    : 'Для обновления записей нужно подключение к демостенду.'}
+                </Text>
+              </View>
+            </View>
+            <Text style={s.advice}>Все данные вымышленные. Записи и протоколы не отправляются в МИС MyDoc.</Text>
+            <Pressable testID="patient-profile-visits" accessibilityRole="button" disabled={busy}
+              onPress={() => open('visits')}
+              style={({pressed}) => [s.shortcut, busy && s.disabled, pressed && s.pressed]}>
+              <Text style={[s.strong, s.grow]}>Приёмы и история</Text>
+              <View style={s.chevron} />
+            </Pressable>
+          </View>
+        )}
+        {site && (screen === 'schedule' || screen === 'visits') && (
+          <View style={s.section}>
+            <Heading step={screen === 'schedule' ? 1 : undefined}>Филиал</Heading>
+            <View style={s.flow}>
+              {sites.map(c => {
+                const active = site.id === c.id;
+                return (
+                  <Pressable key={c.id} accessibilityRole="radio" accessibilityState={{ checked: active }}
+                    accessibilityLabel={c.name + ', ' + c.address} testID={'patient-clinic-' + c.id}
+                    disabled={busy}
+                    onPress={() => {
+                      if (active || lock.current) return;
+                      setSite(c.id); setService(''); setSlot(''); setDay(''); setConflict(null);
+                      if (!stale) setNotice(null);
+                      void refresh();
+                    }}
+                    style={({ pressed }) => [s.clinic, active && s.chosen, pressed && s.pressed]}>
+                    <View style={s.branchLine}>
+                      <Text style={[s.strong, s.grow, active && s.selectedText]}>{c.name.replace(/ · демо$/, '')}</Text>
+                      <View style={[s.radio, active && s.radioActive]} accessible={false}>
+                        {active && <View style={s.radioDot} />}
+                      </View>
+                    </View>
+                    <Text style={s.caption}>{c.address}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+        {site && screen === 'schedule' && (
+          <>
+            <View style={s.section}>
+              <Heading step={2}>Услуга</Heading>
+              <View style={s.flow}>
+                {services.map(v => (
+                  <Pressable key={v.id} accessibilityRole="radio"
+                    accessibilityState={{ checked: service?.id === v.id }} testID={'patient-service-' + v.id}
+                    disabled={sending}
+                    onPress={() => { setService(v.id); setSlot(''); setDay(''); setConflict(null); if (!stale) setNotice(null); }}
+                    style={({ pressed }) => [s.option, service?.id === v.id && s.chosen, pressed && s.pressed]}>
+                    <View style={[s.radio, service?.id === v.id && s.radioActive]} accessible={false}>
+                      {service?.id === v.id && <View style={s.radioDot} />}
+                    </View>
+                    <Text style={[s.optionText, service?.id === v.id && s.selectedText]}>{v.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {!services.length && <Text style={s.body}>Для этого филиала нет расписания.</Text>}
+            </View>
+            {!!service && (
+              <View style={s.section}>
+                <View style={s.spread}>
+                  <Heading step={3}>Дата и время</Heading>
+                  <Text style={s.caption}>UTC+5</Text>
+                </View>
+                {!slots.length && <Text style={s.body}>Нет свободного времени. Выберите другую услугу или филиал.</Text>}
+                {!!currentDay && (
+                  <>
+                    <View style={s.flow}>
+                      {days.map(([day, group]) => {
+                        const active = currentDay[0] === day;
+                        const label = group[0].label.split('·')[0].trim() || day;
+                        return (
+                          <Pressable key={day} accessibilityRole="radio" accessibilityState={{ checked: active }}
+                            disabled={sending} testID={'patient-day-' + day}
+                            accessibilityLabel={dateBadge(day) + ', ' + label}
+                            onPress={() => setDay(day)}
+                            style={({pressed}) => [s.day, active && s.dayActive, pressed && s.pressed]}>
+                            <Text style={[s.weekday, active && s.white]}>{dateBadge(day)}</Text>
+                            <Text style={[s.dayNumber, active && s.white]}>{label}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <View style={s.slotList}>
+                      {currentSlots.map((slot,index) => (
+                        <Pressable key={slot.id} accessibilityRole="button" disabled={busy || stale}
+                          accessibilityLabel={slot.doctorName + ', ' + slot.label}
+                          accessibilityHint="Открыть подтверждение записи" testID={'patient-slot-' + slot.id}
+                          onPress={() => chooseTime(slot)}
+                          style={({pressed}) => [s.time, index > 0 && s.separator,
+                            (busy || stale) && s.disabled, pressed && s.selectedRow]}>
+                          <Text style={s.timeText}>{slot.startsAt.slice(11, 16)}</Text>
+                          <Text style={s.clinician}>{slot.doctorName}</Text>
+                          <View style={s.chevron} accessible={false} />
+                        </Pressable>
+                      ))}
+                    </View>
+                  </>
+                )}
+              </View>
+            )}
+          </>
+        )}
+        {review && (
+          <View style={s.section}>
+            {selected && site && service ? (
+              <>
+                <View style={s.reviewCard}>
+                  <View style={s.reviewHeader}>
+                    <CalendarMark />
+                    <Text style={s.reviewDate}>{selected.label}</Text>
+                  </View>
+                  <View style={s.reviewDetails}>
+                    <View style={s.detail}>
+                      <Text style={s.caption}>Услуга и врач</Text>
+                      <Text style={s.strong}>{service.name}</Text>
+                      <Text style={s.body}>{selected.doctorName}</Text>
+                    </View>
+                    <View style={s.divider} />
+                    <View style={s.detail}>
+                      <Text style={s.caption}>Куда прийти</Text>
+                      <Text style={s.strong}>{site.name}</Text>
+                      <Text style={s.body}>{site.address}</Text>
+                    </View>
+                  </View>
+                </View>
+                <Text style={site.id === 'south' ? s.advisory : s.advice}>
+                  Это учебная запись. В МИС MyDoc она не отправится.
+                  {site.id === 'south' && ' Врач из демо видит только записи филиала «Север». Для показа обеих ролей выберите «Север».'}
+                </Text>
+                <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || stale, busy: sending }}
+                  disabled={busy || stale} onPress={() => void confirm()} testID="patient-confirm"
+                  style={({ pressed }) => [s.cta, (busy || stale) && s.disabled, pressed && s.pressed]}>
+                  {sending && <ActivityIndicator size="small" color="white" />}
+                  <Text style={s.ctaText}>{sending ? 'Подтверждаем…' : 'Подтвердить запись'}</Text>
+                </Pressable>
+              </>
+            ) : (
+              <View style={s.card}>
+                <Text style={s.body}>Окно больше недоступно. Выберите другое время.</Text>
+                {!!slots[0] && !busy && !stale && (
+                  <Pressable accessibilityRole="button" testID="patient-reselect" onPress={() => chooseTime(slots[0])}
+                    style={({pressed}) => [s.suggestion, pressed && s.pressed]}>
+                    <View style={s.grow}>
+                      <Text style={s.tag}>Свободное время</Text>
+                      <Text style={s.strong}>{slots[0].label}</Text>
+                      <Text style={s.body}>{slots[0].doctorName}</Text>
+                    </View>
+                    <View style={s.chevron} />
+                  </Pressable>
+                )}
+              </View>
+            )}
+            <Pressable accessibilityRole="button" disabled={sending} onPress={() => open('schedule')}
+              style={s.back} testID="patient-change-time">
+              <Text style={s.link}>Изменить выбор</Text>
+            </Pressable>
+          </View>
+        )}
+        {site && screen === 'visits' && (
+          <>
+            <View style={s.section} testID="patient-upcoming">
+              <Heading>Предстоящие приёмы</Heading>
+              {!upcoming.length && (
+                <View style={s.card}>
+                  <Text style={s.body}>В этой клинике пока нет предстоящих приёмов.</Text>
+                  <Pressable accessibilityRole="button" style={s.refresh} onPress={() => open('schedule')}>
+                    <Text style={s.link}>Выбрать время</Text>
+                  </Pressable>
+                </View>
+              )}
+              {upcoming.map(v => <VisitCard key={v.id} item={v} site={site} period="upcoming" />)}
+            </View>
+            {!!undated.length && (
+              <View style={s.section} testID="patient-undated">
+                <Heading>Время требует уточнения</Heading>
+                {undated.map(v => <VisitCard key={v.id} item={v} site={site} period="undated" />)}
+              </View>
+            )}
+            <View style={s.section} testID="patient-history">
+              <Heading>История записей</Heading>
+              {!past.length && <Text style={s.body}>В этой клинике пока нет прошлых записей.</Text>}
+              {past.map(v => <VisitCard key={v.id} item={v} site={site} period="past" />)}
+            </View>
+            {(site.bonusPoints != null || site.balanceDueKzt != null) && (
+              <View style={s.section}>
+                <Heading>Расчёты · {site.name}</Heading>
+                <View style={s.card}>
+                  {site.bonusPoints != null && (
+                    <View style={s.spread}><Text style={s.body}>Бонусы</Text>
+                      <Text style={s.strong}>{site.bonusPoints}</Text></View>
+                  )}
+                  {site.balanceDueKzt != null && (
+                    <View style={s.spread}><Text style={s.body}>К оплате</Text>
+                      <Text style={s.strong}>{site.balanceDueKzt.toLocaleString('ru-RU')} ₸</Text></View>
+                  )}
+                  <Text style={s.caption}>Демо-баланс этого филиала. Оплата не подключена.</Text>
+                </View>
+              </View>
+            )}
+          </>
+        )}
+      </ScrollView>
+      <PatientNav active={screen === 'review' ? 'schedule' : screen} onSelect={open} disabled={busy || review} />
+    </>
   );
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: canvas },
-  content: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 36, gap: 18 },
+  page: { flex: 1, backgroundColor: p.canvas },
+  content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 20,
+    paddingTop: 12, paddingBottom: 34, gap: 16 },
+  narrow: { paddingHorizontal: 14 },
   spread: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   section: { gap: 10 },
   detail: { gap: 3 },
-  group: { gap: 10 },
   flow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  grow: { flex: 1, minWidth: 0 },
 
-  title: { fontSize: 23, fontWeight: '700', color: ink, flexShrink: 1, letterSpacing: -0.5 },
-  refresh: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12,
-    backgroundColor: '#FFF', borderWidth: 1, borderColor: line, borderRadius: 13 },
-  link: { fontSize: 14, fontWeight: '700', color: '#07665F' },
-  tabs: { flexDirection: 'row', backgroundColor: '#E0ECEB', borderRadius: 16, padding: 4, marginTop: -8 },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 7, minHeight: 44, borderRadius: 12 },
-  tabActive: { backgroundColor: deep },
-  tabText: { fontSize: 15, fontWeight: '700', textAlign: 'center', color: ink },
-  white: { color: '#FFF' },
-  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  heading: { fontSize: 18, lineHeight: 24, color: ink, fontWeight: '700', letterSpacing: -0.3, flexShrink: 1 },
+  title: { flex: 1, fontSize: 28, lineHeight: 35, fontWeight: '700', color: p.heading, letterSpacing: -0.7 },
+  refresh: { minHeight: 50, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12,
+    backgroundColor: p.patientTint, borderRadius: shape.button },
+  refreshIcon: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: p.surface, borderRadius: shape.button, borderColor: p.line, borderWidth: 1 },
+  refreshCircle: { width: 18, height: 18, borderRadius: 9, borderColor: p.patient, borderWidth: 2,
+    borderRightColor: 'transparent', transform: [{ rotate: '20deg' }] },
+  refreshArrow: { position: 'absolute', right: -2, top: -3, width: 7, height: 7,
+    borderRightWidth: 2, borderBottomWidth: 2, borderColor: p.patient },
+  link: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: p.patient },
+  home: { gap: 14 },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
+  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: p.patientTint,
+    alignItems: 'center', justifyContent: 'center' },
+  initial: { color: p.patient, fontWeight: '700', fontSize: 21, lineHeight: 26 },
+  shortcut: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, padding: 16,
+    backgroundColor: p.surface, borderWidth: 1, borderColor: p.line, borderRadius: shape.button },
+  white: { color: p.surface },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heading: { fontSize: 20, lineHeight: 26, color: p.heading, fontWeight: '700', letterSpacing: -0.35, flexShrink: 1 },
   number: { minWidth: 24, minHeight: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: 5, backgroundColor: '#D0EBE6' },
-  numberText: { fontSize: 13, fontWeight: '700', color: '#07574F', fontVariant: ['tabular-nums'] },
-  clinic: { flexGrow: 1, flexBasis: 126, minHeight: 74, justifyContent: 'center', gap: 5, padding: 11,
-    backgroundColor: '#FFF', borderRadius: 16, borderColor: '#C7DAD8', borderWidth: 1.5 },
-  option: { flexGrow: 1, flexBasis: 126, alignItems: 'center', justifyContent: 'center', minHeight: 48,
-    backgroundColor: '#FFF', borderRadius: 14, padding: 9, borderColor: '#C7DAD8', borderWidth: 1.5 },
-  optionText: { color: ink, fontSize: 15, fontWeight: '600', textAlign: 'center' },
-  chosen: { borderColor: teal, backgroundColor: '#E1F5F0' },
-  activeText: { color: '#075E56' },
-  card: { borderColor: line, borderWidth: 1, backgroundColor: '#FFF', padding: 16, borderRadius: 18, gap: 9 },
-  hint: { color: muted, fontSize: 14, lineHeight: 20, marginTop: -5 },
-  dayRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  calendar: { width: 18, height: 17, borderWidth: 1.7, borderRadius: 4, marginTop: 2 },
+    paddingHorizontal: 5, backgroundColor: p.patientTint },
+  numberText: { fontSize: 13, lineHeight: 19, fontWeight: '700', color: p.patient, fontVariant: ['tabular-nums'] },
+  clinic: { flexGrow: 1, flexBasis: 132, minHeight: 76, gap: 5, padding: 12,
+    backgroundColor: p.surface, borderRadius: shape.button, borderColor: p.line, borderWidth: 1.5 },
+  branchLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  radio: { width: 17, height: 17, borderRadius: 9, borderWidth: 1.5, borderColor: p.muted,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: p.surface },
+  radioActive: { borderColor: p.patient },
+  radioDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: p.patient },
+  option: { flexDirection: 'row', flexGrow: 1, flexBasis: 164, alignItems: 'center',
+    gap: 8, minHeight: 54, paddingVertical: 9, paddingHorizontal: 10,
+    backgroundColor: p.surface, borderRadius: shape.button, borderColor: p.line, borderWidth: 1.5 },
+  optionText: { flex: 1, minWidth: 0, color: p.heading, fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  chosen: { borderColor: p.patient, backgroundColor: p.patientTint },
+  activeText: { color: p.success },
+  selectedText: { color: p.patient, fontWeight: '700' },
+  card: { borderColor: p.line, borderWidth: 1, backgroundColor: p.surface, padding: 16,
+    borderRadius: shape.card, gap: 10 },
+  calendar: { width: 20, height: 18, borderWidth: 1.7, borderRadius: 4, marginTop: 2 },
   binding: { position: 'absolute', top: -4, height: 5, width: 2, borderRadius: 1 },
   calendarRule: { position: 'absolute', height: 1.5, top: 3.5, left: 0, right: 0 },
-  day: { fontSize: 18, fontWeight: '700', color: ink, flexShrink: 1 },
-  clinician: { color: muted, fontSize: 15, lineHeight: 20, marginTop: -3 },
-  time: { minWidth: 86, flexGrow: 1, borderRadius: 12, minHeight: 46, alignItems: 'center',
-    justifyContent: 'center', padding: 10, backgroundColor: '#DEF4EF', borderWidth: 1, borderColor: '#B7E1D8' },
-  timeText: { fontSize: 17, fontWeight: '700', color: '#065B53', fontVariant: ['tabular-nums'] },
+  day: { flexGrow: 1, flexBasis: 81, minHeight: 64, alignItems: 'center', justifyContent: 'center',
+    borderRadius: shape.button, paddingHorizontal: 7, paddingVertical: 8, gap: 1,
+    backgroundColor: p.surface, borderColor: p.line, borderWidth: 1 },
+  dayActive: { backgroundColor: p.patient, borderColor: p.patient },
+  weekday: { color: p.muted, fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  dayNumber: { color: p.heading, fontSize: 16, lineHeight: 21, fontWeight: '700', textAlign: 'center' },
+  slotList: { backgroundColor: p.surface, borderColor: p.line, borderWidth: 1, overflow: 'hidden',
+    borderRadius: shape.card },
+  time: { flexDirection: 'row', gap: 14, minHeight: 64, alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10 },
+  separator: { borderTopWidth: 1, borderTopColor: p.line },
+  timeText: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: p.heading, fontVariant: ['tabular-nums'] },
+  clinician: { flex: 1, color: p.muted, fontSize: 15, lineHeight: 22, fontWeight: '400' },
+  chevron: { width: 9, height: 9, borderColor: p.patient, borderTopWidth: 2, borderRightWidth: 2,
+    marginRight: 4, transform: [{ rotate: '45deg' }] },
+  suggestion: { backgroundColor: p.patientTint, borderRadius: shape.button, gap: 8,
+    flexDirection: 'row', alignItems: 'center', padding: 14, minHeight: 50 },
+  tag: { color: p.patient, fontSize: 13, lineHeight: 19, fontWeight: '600', marginBottom: 4 },
+  selectedRow: { backgroundColor: p.patientTint },
 
-  reviewCard: { borderRadius: 18, backgroundColor: '#FFF', overflow: 'hidden' },
-  reviewHeader: { flexDirection: 'row', alignItems: 'center', padding: 18, backgroundColor: deep, gap: 12 },
-  reviewDate: { fontSize: 24, fontWeight: '700', color: '#FFF', flexShrink: 1, letterSpacing: -0.4,
+  reviewCard: { borderRadius: shape.card, backgroundColor: p.surface, borderWidth: 1,
+    borderColor: p.line, overflow: 'hidden' },
+  reviewHeader: { flexDirection: 'row', alignItems: 'center', padding: 18, backgroundColor: p.patientTint, gap: 12 },
+  reviewDate: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: p.heading, flexShrink: 1, letterSpacing: -0.3,
     fontVariant: ['tabular-nums'] },
-  reviewDetails: { padding: 17, gap: 14, borderColor: line, borderWidth: 1, borderTopWidth: 0,
-    borderBottomLeftRadius: 18, borderBottomRightRadius: 18 },
-  divider: { height: 1, backgroundColor: line },
-  advisory: { color: '#78490F', backgroundColor: '#FFF4DC', fontSize: 14, lineHeight: 20, padding: 13,
-    borderRadius: 13, overflow: 'hidden' },
+  reviewDetails: { padding: 18, gap: 14 },
+  divider: { height: 1, backgroundColor: p.line },
+  advisory: { color: p.warning, backgroundColor: p.warningTint, fontSize: 15, lineHeight: 22, padding: 14,
+    borderRadius: shape.button, overflow: 'hidden' },
+  advice: { color: p.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 4 },
   cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    minHeight: 54, backgroundColor: teal, borderRadius: 16, padding: 14, marginTop: 6 },
-  ctaText: { color: '#FFF', textAlign: 'center', fontSize: 17, fontWeight: '700', flexShrink: 1 },
+    minHeight: 50, backgroundColor: p.patient, borderRadius: shape.button, padding: 13, marginTop: 4 },
+  ctaText: { color: p.surface, textAlign: 'center', fontSize: 16, lineHeight: 21, fontWeight: '600', flexShrink: 1 },
   back: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  message: { padding: 15, borderRadius: 17, backgroundColor: deep, flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
-  seal: { backgroundColor: '#AAEFDC', marginTop: 1, width: 24, height: 24, borderRadius: 12,
+  message: { padding: 14, borderRadius: shape.button, backgroundColor: p.successTint,
+    flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  seal: { backgroundColor: p.success, marginTop: 1, width: 22, height: 22, borderRadius: 11,
     alignItems: 'center', justifyContent: 'center' },
-  tick: { width: 11, height: 6, marginTop: -2, borderLeftWidth: 2, borderBottomWidth: 2,
-    borderColor: deep, transform: [{ rotate: '-45deg' }] },
-  receipt: { flex: 1, color: '#FFF', fontWeight: '600', fontSize: 15, lineHeight: 22 },
-  warning: { backgroundColor: '#FFF1DB' },
-  error: { flex: 1, color: '#78440B', fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  tick: { width: 10, height: 6, marginTop: -2, borderLeftWidth: 2, borderBottomWidth: 2,
+    borderColor: p.surface, transform: [{ rotate: '-45deg' }] },
+  receipt: { flex: 1, color: p.success, fontWeight: '600', fontSize: 15, lineHeight: 22 },
+  warning: { backgroundColor: p.warningTint },
+  warningText: { flex: 1, color: p.warning, fontSize: 15, lineHeight: 22, fontWeight: '600' },
+  failure: { backgroundColor: p.errorTint },
+  error: { flex: 1, color: p.error, fontSize: 15, lineHeight: 22, fontWeight: '600' },
 
-  visitHeader: { borderBottomWidth: 1, borderBottomColor: line, paddingBottom: 11 },
-  date: { fontSize: 20, fontWeight: '700', color: deep, letterSpacing: -0.3, flexShrink: 1, fontVariant: ['tabular-nums'] },
-  strong: { fontSize: 16, fontWeight: '700', color: ink },
-  body: { fontSize: 16, lineHeight: 22, color: ink },
-  caption: { color: muted, fontSize: 14, lineHeight: 20 },
-  id: { color: '#22535B', fontSize: 13, fontWeight: '600', flexShrink: 1, backgroundColor: '#EAF3F3',
-    borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, overflow: 'hidden', fontVariant: ['tabular-nums'] },
-  branch: { color: deep, fontWeight: '600' },
-  published: { backgroundColor: '#E6F7F2', paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12,
-    borderRadius: 14, gap: 8, marginTop: 4,
-    borderWidth: 1, borderColor: '#C0E7DE' },
-  path: { marginTop: 6 },
-  pathTitle: { color: ink, fontWeight: '700', fontSize: 15, marginBottom: 8 },
+  visitHeader: { borderBottomWidth: 1, borderBottomColor: p.line, paddingBottom: 10 },
+  date: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: p.heading, letterSpacing: -0.3,
+    flexShrink: 1, fontVariant: ['tabular-nums'] },
+  strong: { fontSize: 16, lineHeight: 21, fontWeight: '600', color: p.heading },
+  body: { fontSize: 15, lineHeight: 22, fontWeight: '400', color: p.body },
+  caption: { color: p.muted, fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  id: { color: p.heading, fontSize: 13, lineHeight: 19, fontWeight: '600', flexShrink: 1,
+    backgroundColor: p.canvas, borderRadius: shape.input, paddingHorizontal: 9, paddingVertical: 4,
+    overflow: 'hidden', fontVariant: ['tabular-nums'] },
+  branch: { color: p.patient, fontWeight: '600' },
+  published: { backgroundColor: p.successTint, paddingHorizontal: 14, paddingTop: 4,
+    paddingBottom: 12, borderRadius: shape.button, gap: 8, marginTop: 4 },
+  path: { marginTop: 4 },
+  pathTitle: { color: p.heading, fontWeight: '600', fontSize: 16, lineHeight: 21, marginBottom: 8 },
   step: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
   track: { width: 16 },
-  connector: { position: 'absolute', left: 7, width: 2, top: 15, bottom: -3, backgroundColor: '#BDDAD5' },
+  connector: { position: 'absolute', left: 7, width: 2, top: 15, bottom: -3, backgroundColor: p.line },
   marker: { marginTop: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1.5,
-    backgroundColor: '#FFF', borderColor: '#668489', alignItems: 'center', justifyContent: 'center' },
-  clock: { borderColor: deep },
-  pin: { width: 6, height: 6, borderRadius: 3, backgroundColor: deep },
-  done: { backgroundColor: teal, borderColor: teal },
-  check: { color: '#FFF', fontSize: 11, lineHeight: 13, fontWeight: '700' },
-  stage: { flex: 1, color: muted, fontSize: 14, lineHeight: 20, paddingBottom: 6 },
-  timing: { color: deep, fontWeight: '600' },
-  next: { color: muted, fontSize: 14, lineHeight: 20, borderTopWidth: 1, borderTopColor: line, paddingTop: 10 },
-  noteToggle: { minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+    backgroundColor: p.surface, borderColor: p.muted, alignItems: 'center', justifyContent: 'center' },
+  clock: { borderColor: p.patient },
+  pin: { width: 6, height: 6, borderRadius: 3, backgroundColor: p.patient },
+  done: { backgroundColor: p.success, borderColor: p.success },
+  check: { color: p.surface, fontSize: 11, lineHeight: 13, fontWeight: '700' },
+  stage: { flex: 1, color: p.muted, fontSize: 14, lineHeight: 20, paddingBottom: 6 },
+  timing: { color: p.heading, fontWeight: '600' },
+  next: { color: p.muted, fontSize: 14, lineHeight: 20, borderTopWidth: 1, borderTopColor: p.line, paddingTop: 10 },
+  noteToggle: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     justifyContent: 'space-between', paddingVertical: 6, gap: 8 },
-  resultTitle: { color: '#075B53', fontWeight: '700', fontSize: 16, lineHeight: 22,
+  resultTitle: { color: p.success, fontWeight: '600', fontSize: 16, lineHeight: 21,
     flexGrow: 1, flexBasis: 136, flexShrink: 1 },
-  result: { color: ink, fontSize: 16, lineHeight: 23 },
-  disclosure: { color: '#3A5F60', fontSize: 13, lineHeight: 19, borderTopWidth: 1,
-    borderTopColor: '#B6DAD3', paddingTop: 8 },
+  result: { color: p.body, fontSize: 15, lineHeight: 22 },
+  disclosure: { color: p.muted, fontSize: 13, lineHeight: 19, borderTopWidth: 1,
+    borderTopColor: p.line, paddingTop: 8 },
   pressed: { opacity: 0.74 },
   disabled: { opacity: 0.58 },
 });

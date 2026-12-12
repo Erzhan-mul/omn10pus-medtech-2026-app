@@ -1,21 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, BackHandler, Keyboard, KeyboardAvoidingView, Platform,
-  Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
+  Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { login, type Api, type Role } from './api';
 import Patient from './ui/Patient';
 import Doctor from './ui/Doctor';
+import { palette, shape } from './ui/theme';
+import { Text, TextInput, TypographyProvider } from './ui/typography';
 
 declare const process: { env: { EXPO_PUBLIC_DEMO_URL?: string } };
 
-const teal = '#087D73';
-const ink = '#102B35';
-const paper = '#F2F7F7';
-const muted = '#4A656C';
-const deep = '#0D353B';
-const line = '#DCE9E8';
 const roles = [
   { role: 'patient', title: 'Пациент', description: 'Записаться на приём и посмотреть результаты' },
   { role: 'doctor', title: 'Врач', description: 'Открыть расписание и заполнить протокол' },
@@ -41,11 +37,22 @@ function demoOrigin(input: string): string | null {
   }
 }
 
-function DemoBadge({ onDark = false }: { onDark?: boolean }) {
+function DemoBadge({ embedded = false }: { embedded?: boolean }) {
   return (
-    <View style={[s.banner, onDark && s.heroBadge]}>
-      <View style={[s.dot, onDark && s.brightDot]} />
-      <Text style={[s.bannerText, onDark && s.badgeText]}>Демо · Вымышленные данные</Text>
+    <View style={[s.banner, embedded && s.heroBadge]}>
+      <View style={s.dot} />
+      <Text style={s.bannerText}>Демо · вымышленные данные</Text>
+    </View>
+  );
+}
+
+function PulseMark() {
+  return (
+    <View style={s.mark} accessible={false}>
+      <View style={[s.pulse, s.pulseLeft]} />
+      <View style={[s.pulse, s.pulseUp]} />
+      <View style={[s.pulse, s.pulseDown]} />
+      <View style={[s.pulse, s.pulseRight]} />
     </View>
   );
 }
@@ -69,7 +76,8 @@ function RoleIcon({ patient }: { patient: boolean }) {
   );
 }
 
-export default function App() {
+function AppScreen() {
+  const { width } = useWindowDimensions();
   const [session, setSession] = useState<Session | null>(null);
   const [editor, setEditor] = useState<'idle' | 'dirty' | 'saving'>('idle');
   const [pending, setPending] = useState<Role | null>(null);
@@ -157,49 +165,56 @@ export default function App() {
         {session ? (
           <View style={s.flex}>
             <DemoBadge />
-            <View style={s.toolbar}>
-              <View style={s.flex}>
+            <View style={[s.toolbar, width < 360 && s.narrow]}>
+              <View style={[s.flex, s.sessionTitle]}>
+                <View accessible={false} style={[s.sessionStripe, session.role === 'patient' && s.patientStripe]} />
+                <View style={s.flex}>
                 <Text style={s.identity} numberOfLines={1}>
                   {session.role === 'patient' ? 'Пациент · ' + session.name : session.name}
                 </Text>
                 <Text style={s.sub}>{mode}</Text>
+                </View>
               </View>
               <Pressable
                 accessibilityRole="button" accessibilityLabel="Выйти и сменить роль"
                 testID="switch-role" disabled={editor !== 'idle'}
-                onPress={reset} style={({ pressed }) => [s.switchRole, editor !== 'idle' && s.disabled, pressed && s.pressed]}
+                onPress={reset} style={({ pressed }) => [s.switchRole, session.role === 'patient' && s.switchPatient, editor !== 'idle' && s.disabled, pressed && s.pressed]}
               >
-                <Text style={s.link}>Сменить роль</Text>
+                <Text style={[s.link, session.role === 'patient' && s.patientLink]}>Сменить роль</Text>
               </Pressable>
             </View>
             {editor === 'dirty' && (
               <Text accessibilityLiveRegion="polite" style={s.guard}>Перед сменой роли сохраните черновик или вернитесь к приёмам.</Text>
             )}
-            {session.role === 'patient' ? <Patient api={session.api} /> : <Doctor api={session.api} onEditorState={setEditor} />}
+            {session.role === 'patient' ? <Patient api={session.api} name={session.name} onBookingState={setEditor} /> : <Doctor api={session.api} onEditorState={setEditor} />}
           </View>
         ) : (
           <ScrollView
-            contentContainerStyle={s.scroll}
+            contentContainerStyle={[s.scroll, width < 360 && s.narrow]}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
             <View style={s.content}>
               <View style={s.hero}>
+                <View style={s.orbBlue} accessible={false} />
+                <View style={s.orbPink} accessible={false} />
                 <View style={s.brandRow}>
                   <View style={s.wordmark}>
-                    <View style={s.mark} accessible={false}>
-                      <View style={s.markV} />
-                      <View style={s.markH} />
-                    </View>
+                    <PulseMark />
                     <Text style={s.brand}>My<Text style={s.brandAccent}>Doc</Text></Text>
                   </View>
                   <Text style={s.label}>OMN10PUS</Text>
                 </View>
-                <Text accessibilityRole="header" style={s.heading}>Выберите роль</Text>
-                <Text style={s.lead}>Запишитесь в клинику «Север» как пациент. Затем откройте запись как врач.</Text>
-                <DemoBadge onDark />
+                <Text accessibilityRole="header" style={s.heading}>Запись и приёмы</Text>
+                <Text style={s.lead}>Запишитесь на приём и проверьте, когда заметка врача станет доступна.</Text>
+                <DemoBadge embedded />
               </View>
+              <View style={s.roleHeading}>
+                <Text accessibilityRole="header" style={s.roleTitle}>Выберите роль</Text>
+                <Text style={s.description}>Для показа выберите «Север»: врач увидит вашу запись.</Text>
+              </View>
+
               {roles.map(({ role, title, description }) => {
                 const patient = role === 'patient';
                 const busy = pending === role;
@@ -209,17 +224,17 @@ export default function App() {
                     accessibilityRole="button" accessibilityLabel={title} accessibilityHint={description}
                     accessibilityState={{ busy, disabled: busy }}
                     disabled={busy} onPress={() => enter(role)}
-                    style={({ pressed }) => [s.card, pressed && s.cardPressed]}
+                    style={({ pressed }) => [s.card, pressed && (patient ? s.patientPressed : s.doctorPressed)]}
                   >
                     <RoleIcon patient={patient} />
                     <View style={s.flex}>
                       <Text style={s.cardTitle}>{busy ? 'Входим…' : title}</Text>
                       <Text style={s.description}>{description}</Text>
                     </View>
-                    {busy ? <ActivityIndicator color={teal} /> : (
+                    {busy ? <ActivityIndicator color={patient ? palette.patient : palette.doctor} /> : (
                       <View style={s.arrow} accessible={false}>
-                        <View style={s.shaft} />
-                        <View style={s.tip} />
+                        <View style={[s.shaft, patient && s.shaftPatient]} />
+                        <View style={[s.tip, patient && s.tipPatient]} />
                       </View>
                     )}
                   </Pressable>
@@ -248,7 +263,7 @@ export default function App() {
                     <Text style={s.note}>Для работы на двух телефонах укажите один адрес тестового сервера команды. Не вводите адрес МИС или персональные данные.</Text>
                     <TextInput
                       testID="demo-url" accessibilityLabel="Адрес демостенда"
-                      value={draft} placeholder="https://demo.example.org" placeholderTextColor="#657B8C"
+                      value={draft} placeholder="https://demo.example.org" placeholderTextColor={palette.muted}
                       autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={256}
                       returnKeyType="done" onSubmitEditing={() => applyMode(draft)}
                       onChangeText={text => { setDraft(text); setError(''); }}
@@ -278,95 +293,98 @@ export default function App() {
   );
 }
 
+export default function App() {
+  return <TypographyProvider><AppScreen /></TypographyProvider>;
+}
+
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: paper },
-  flex: { flex: 1 },
-  scroll: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 28 },
+  safe: { flex: 1, backgroundColor: palette.canvas },
+  flex: { flex: 1, minWidth: 0 },
+  scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 28 },
+  narrow: { paddingHorizontal: 14 },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center' },
-  hero: { backgroundColor: deep, borderRadius: 24, paddingHorizontal: 21, paddingVertical: 20, marginBottom: 16 },
+  hero: { backgroundColor: palette.surface, overflow: 'hidden', borderWidth: 1, borderColor: palette.line,
+    borderRadius: shape.card, paddingHorizontal: 19, paddingVertical: 19, marginBottom: 19 },
+  orbBlue: { position: 'absolute', right: -43, top: -73, width: 218, height: 218,
+    borderRadius: 109, backgroundColor: palette.doctorTint },
+  orbPink: { position: 'absolute', right: -64, bottom: -96, width: 188, height: 188,
+    borderRadius: 94, backgroundColor: palette.patientTint },
   brandRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  wordmark: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  mark: { width: 26, height: 26, justifyContent: 'center', alignItems: 'center' },
-  markV: { position: 'absolute', width: 10, height: 26, backgroundColor: '#6FD9C5', borderRadius: 3 },
-  markH: { width: 26, height: 10, borderRadius: 3, backgroundColor: '#A5F1DB' },
-  brand: { fontSize: 23, letterSpacing: -0.9, fontWeight: '800', color: '#FFFFFF' },
-  brandAccent: { color: '#96E7D5' },
-  label: { color: '#B0CDC9', fontSize: 10, fontWeight: '700', letterSpacing: 1.7 },
-  heading: { color: '#FFFFFF', fontWeight: '700', fontSize: 32, letterSpacing: -1, marginTop: 26 },
-  lead: { marginTop: 8, color: '#D2E8E5', fontSize: 15, lineHeight: 22 },
-  banner: {
-    backgroundColor: '#FFF4DA', paddingVertical: 6, paddingHorizontal: 16,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#A5680F' },
-  bannerText: { flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 16, color: '#744808' },
-  heroBadge: { alignSelf: 'flex-start', backgroundColor: '#314849', paddingHorizontal: 10, marginTop: 16, borderRadius: 9 },
-  brightDot: { backgroundColor: '#FFC369' },
-  badgeText: { color: '#FFE3AC' },
-
-  card: {
-    flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 110,
-    paddingVertical: 19, paddingHorizontal: 16, marginBottom: 12,
-    backgroundColor: '#FFFFFF', borderColor: line, borderWidth: 1, borderRadius: 19,
-  },
-  cardPressed: { backgroundColor: '#E9F6F3', borderColor: '#91CBC1' },
-  cardTitle: { color: ink, fontSize: 21, fontWeight: '700', letterSpacing: -0.4 },
-  description: { fontSize: 14, lineHeight: 20, color: muted, marginTop: 4 },
-  iconBox: {
-    width: 46, height: 46, borderRadius: 15, backgroundColor: '#E6EFF3',
-    justifyContent: 'center', alignItems: 'center', gap: 3,
-  },
-  iconPatient: { backgroundColor: '#DDF5EE' },
-  head: { width: 12, height: 12, borderWidth: 2, borderColor: teal, borderRadius: 6 },
-  shoulders: {
-    width: 22, height: 9, borderWidth: 2, borderColor: teal, borderTopLeftRadius: 10,
-    borderTopRightRadius: 10, borderBottomLeftRadius: 3, borderBottomRightRadius: 3,
-  },
-  caseBody: {
-    width: 24, height: 19, borderColor: '#33586C', borderWidth: 2, borderRadius: 5,
-    justifyContent: 'center', alignItems: 'center', marginTop: 4,
-  },
-  handle: {
-    position: 'absolute', top: -7, height: 6, width: 12, borderColor: '#33586C',
-    borderWidth: 2, borderBottomWidth: 0, borderTopLeftRadius: 4, borderTopRightRadius: 4,
-  },
-  plus: { width: 2, height: 9, backgroundColor: '#33586C', borderRadius: 1 },
+  wordmark: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  mark: { width: 36, height: 36, borderRadius: 13, backgroundColor: palette.patientTint,
+    borderColor: '#FBE0EB', borderWidth: 1 },
+  pulse: { position: 'absolute', height: 2.5, borderRadius: 2, backgroundColor: palette.brand },
+  pulseLeft: { width: 7, top: 17, left: 5 },
+  pulseUp: { width: 10, top: 13, left: 9, transform: [{ rotate: '-60deg' }] },
+  pulseDown: { width: 12, top: 16, left: 14, transform: [{ rotate: '57deg' }] },
+  pulseRight: { width: 7, top: 17, left: 23, backgroundColor: palette.doctor },
+  brand: { fontSize: 24, letterSpacing: -0.9, fontWeight: '700', color: palette.heading },
+  brandAccent: { color: palette.patient },
+  label: { color: palette.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.3,
+    backgroundColor: palette.surface, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
+  heading: { color: palette.heading, fontWeight: '700', fontSize: 28, lineHeight: 35, letterSpacing: -0.75, marginTop: 19 },
+  lead: { marginTop: 5, color: palette.body, fontSize: 15, lineHeight: 22, maxWidth: 336 },
+  banner: { backgroundColor: palette.warningTint, paddingVertical: 5, paddingHorizontal: 14,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: palette.warning },
+  bannerText: { flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 17, color: palette.warning },
+  heroBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, marginTop: 14, borderRadius: 20 },
+  roleHeading: { marginBottom: 11, paddingHorizontal: 2 },
+  roleTitle: { color: palette.heading, fontWeight: '700', fontSize: 20, lineHeight: 26 },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 88,
+    paddingVertical: 13, paddingHorizontal: 14, marginBottom: 10, backgroundColor: palette.surface,
+    borderColor: palette.line, borderWidth: 1, borderRadius: shape.card },
+  doctorPressed: { backgroundColor: palette.doctorTint, borderColor: palette.doctor },
+  patientPressed: { backgroundColor: palette.patientTint, borderColor: palette.patient },
+  cardTitle: { color: palette.heading, fontSize: 19, fontWeight: '700', letterSpacing: -0.35 },
+  description: { fontSize: 14, lineHeight: 19, color: palette.muted, marginTop: 3 },
+  iconBox: { width: 46, height: 46, borderRadius: shape.button, backgroundColor: palette.doctorTint,
+    justifyContent: 'center', alignItems: 'center', gap: 3 },
+  iconPatient: { backgroundColor: palette.patientTint },
+  head: { width: 12, height: 12, borderWidth: 2, borderColor: palette.patient, borderRadius: 6 },
+  shoulders: { width: 22, height: 9, borderWidth: 2, borderColor: palette.patient, borderTopLeftRadius: 10,
+    borderTopRightRadius: 10, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
+  caseBody: { width: 24, height: 19, borderColor: palette.doctor, borderWidth: 2, borderRadius: 5,
+    justifyContent: 'center', alignItems: 'center', marginTop: 4 },
+  handle: { position: 'absolute', top: -7, height: 6, width: 12, borderColor: palette.doctor,
+    borderWidth: 2, borderBottomWidth: 0, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+  plus: { width: 2, height: 9, backgroundColor: palette.doctor, borderRadius: 1 },
   plusSide: { position: 'absolute', transform: [{ rotate: '90deg' }] },
-  arrow: { width: 20, height: 20, justifyContent: 'center' },
-  shaft: { height: 2, width: 17, borderRadius: 1, backgroundColor: teal },
-  tip: {
-    position: 'absolute', width: 10, height: 10, right: 4, borderColor: teal,
-    borderTopWidth: 2, borderRightWidth: 2, transform: [{ rotate: '45deg' }],
-  },
-
-  settings: { marginTop: 8, paddingHorizontal: 5, borderTopWidth: 1, borderColor: '#D0E1E0' },
-  settingsOpen: { backgroundColor: '#FFFFFF', paddingHorizontal: 16, borderRadius: 18, borderWidth: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingTop: 15, paddingBottom: 9, gap: 12, minHeight: 62 },
-  mode: { fontSize: 16, fontWeight: '600', color: ink, marginTop: 3 },
-  panel: { borderTopWidth: 1, borderTopColor: line, paddingTop: 14, paddingBottom: 4, gap: 10 },
-  note: { color: muted, fontSize: 14, lineHeight: 20 },
-  input: {
-    minHeight: 50, borderRadius: 12, paddingHorizontal: 13, borderColor: '#9BB5B6',
-    borderWidth: 1, backgroundColor: '#F8FBFB', color: ink, fontSize: 16,
-  },
-  action: { minHeight: 50, borderRadius: 12, backgroundColor: teal, justifyContent: 'center', alignItems: 'center', padding: 10 },
-  actionText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  arrow: { width: 18, height: 20, justifyContent: 'center' },
+  shaft: { height: 2, width: 16, borderRadius: 1, backgroundColor: palette.doctor },
+  shaftPatient: { backgroundColor: palette.patient },
+  tip: { position: 'absolute', width: 9, height: 9, right: 2, borderColor: palette.doctor,
+    borderTopWidth: 2, borderRightWidth: 2, transform: [{ rotate: '45deg' }] },
+  tipPatient: { borderColor: palette.patient },
+  settings: { marginTop: 5, paddingHorizontal: 2, borderTopWidth: 1, borderColor: palette.line },
+  settingsOpen: { backgroundColor: palette.surface, paddingHorizontal: 15, borderRadius: shape.card, borderWidth: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingTop: 10, paddingBottom: 9, gap: 12, minHeight: 58 },
+  mode: { fontSize: 15, fontWeight: '600', color: palette.heading, marginTop: 3 },
+  panel: { borderTopWidth: 1, borderTopColor: palette.line, paddingTop: 14, paddingBottom: 4, gap: 10 },
+  note: { color: palette.muted, fontSize: 14, lineHeight: 20 },
+  input: { minHeight: 50, borderRadius: shape.input, paddingHorizontal: 13, borderColor: palette.line,
+    borderWidth: 1, backgroundColor: palette.canvas, color: palette.body, fontSize: 16 },
+  action: { minHeight: 50, borderRadius: shape.button, backgroundColor: palette.doctor,
+    justifyContent: 'center', alignItems: 'center', padding: 10 },
+  actionText: { color: palette.surface, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   local: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  link: { color: '#076D65', fontSize: 14, fontWeight: '700' },
-  foot: { color: muted, fontSize: 13, lineHeight: 19, marginHorizontal: 5 },
-  pressed: { opacity: 0.72 },
+  link: { color: palette.doctor, fontSize: 14, fontWeight: '700' },
+  patientLink: { color: palette.patient },
+  foot: { color: palette.muted, fontSize: 13, lineHeight: 19, marginHorizontal: 2 },
+  pressed: { opacity: 0.75 },
   disabled: { opacity: 0.5 },
-  error: { color: '#902D37', backgroundColor: '#FDEEEF', fontSize: 14, lineHeight: 20, padding: 12, borderRadius: 10 },
-
-  toolbar: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 8,
-    gap: 10, backgroundColor: '#FFFFFF', borderBottomColor: line, borderBottomWidth: 1,
-  },
-  identity: { fontSize: 15, color: ink, fontWeight: '700', marginBottom: 3 },
-  sub: { color: muted, fontSize: 12, fontWeight: '500' },
-  switchRole: {
-    minHeight: 44, justifyContent: 'center', paddingHorizontal: 12,
-    backgroundColor: '#E7F5F1', borderRadius: 13,
-  },
-  guard: { paddingVertical: 6, paddingHorizontal: 18, backgroundColor: '#FFF4DA', color: '#744808', fontSize: 12, lineHeight: 17 },
+  error: { color: palette.error, backgroundColor: palette.errorTint, fontSize: 14, lineHeight: 20,
+    padding: 12, borderRadius: shape.input },
+  toolbar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 6,
+    gap: 10, backgroundColor: palette.surface, borderBottomColor: palette.line, borderBottomWidth: 1 },
+  sessionTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sessionStripe: { backgroundColor: palette.doctor, width: 4, height: 27, borderRadius: 2 },
+  patientStripe: { backgroundColor: palette.patient },
+  identity: { fontSize: 15, color: palette.heading, fontWeight: '700', marginBottom: 2 },
+  sub: { color: palette.muted, fontSize: 12, fontWeight: '500' },
+  switchRole: { minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12,
+    backgroundColor: palette.doctorTint, borderRadius: shape.button },
+  switchPatient: { backgroundColor: palette.patientTint },
+  guard: { paddingVertical: 6, paddingHorizontal: 18, backgroundColor: palette.warningTint,
+    color: palette.warning, fontSize: 12, lineHeight: 17 },
 });
