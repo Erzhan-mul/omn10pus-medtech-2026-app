@@ -9,7 +9,7 @@ import { createDemoServer } from './server.mjs';
 
 const source = await readFile(new URL('../api.ts', import.meta.url), 'utf8');
 const js = stripTypeScriptTypes(source, { mode: 'strip', sourceUrl: 'api.ts' });
-const { login, visitReference } = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
+const { login, visitReference, demoBookingReceipt } = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
 
 async function loopback(t) {
   const server = createDemoServer();
@@ -56,6 +56,10 @@ for (const mode of ['offline', 'loopback']) {
     assert.match(race.find(r => r.status === 'rejected').reason.message, /занято/);
     const a = race.find(r => r.status === 'fulfilled').value.appointment;
     const b = (await p.book(south.id)).appointment;
+    const where = mode === 'offline' ? 'только на этом устройстве' : 'на общем демостенде';
+    assert.equal(demoBookingReceipt(p.demoMode, a),
+      'Учебная запись № ' + visitReference(a.id) + ' · ' + north.label +
+      '\nСохранена ' + where + '. В МИС MyDoc не отправлена.');
     assert.equal((await p.catalog()).slots.find(s => s.id === north.id).available, false);
     assert.equal((await d.appointments()).appointments.some(r => r.id === b.id), false);
     await assert.rejects(d.update(b.id, 'Демо', false), /не найден/);
