@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { login, type Api, type Role } from './api';
 import Patient from './ui/Patient';
 import Doctor from './ui/Doctor';
+import MyDocPilot, { pilotEnabled } from './ui/MyDocPilot';
 
 declare const process: { env: { EXPO_PUBLIC_DEMO_URL?: string } };
 
@@ -70,6 +71,7 @@ function RoleIcon({ patient }: { patient: boolean }) {
 }
 
 export default function App() {
+  const [pilot, setPilot] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [editor, setEditor] = useState<'idle' | 'dirty' | 'saving'>('idle');
   const [pending, setPending] = useState<Role | null>(null);
@@ -154,7 +156,9 @@ export default function App() {
     <SafeAreaView style={s.safe}>
       <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {session ? (
+        {pilotEnabled && pilot ? (
+          <MyDocPilot onClose={() => setPilot(false)} />
+        ) : session ? (
           <View style={s.flex}>
             <DemoBadge />
             <View style={s.toolbar}>
@@ -270,6 +274,13 @@ export default function App() {
               {!expanded && <Text style={s.foot}>{baseUrl
                 ? 'Для работы с общими данными нужна сеть.'
                 : 'Записи сохраняются при смене роли до перезапуска приложения.'}</Text>}
+              {pilotEnabled && !expanded && (
+                <Pressable testID="open-mydoc-pilot" accessibilityRole="button"
+                  onPress={() => { reset(); setPilot(true); }}
+                  style={({ pressed }) => [s.local, pressed && s.pressed]}>
+                  <Text style={s.link}>Закрытый пилот MyDoc</Text>
+                </Pressable>
+              )}
             </View>
           </ScrollView>
         )}
