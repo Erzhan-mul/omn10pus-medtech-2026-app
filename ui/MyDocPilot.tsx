@@ -1,3 +1,4 @@
+import { useTheme, type Palette } from './theme';
 import React, { useEffect, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -89,6 +90,7 @@ function describe(pilot: Pilot) {
 }
 
 export default function MyDocPilot({ onClose }: { onClose: () => void }) {
+  const s = useStyles();
   const code = useRef('');
   const current = useRef<AbortController | null>(null);
   const [valid, setValid] = useState(false);
@@ -198,30 +200,40 @@ export default function MyDocPilot({ onClose }: { onClose: () => void }) {
   );
 }
 
-const s = StyleSheet.create({
+const makeStyles = (p: Palette, dark: boolean) => StyleSheet.create({
   scroll: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 30 },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center', gap: 12 },
   back: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 },
-  link: { color: '#07665F', fontWeight: '700', fontSize: 16 },
+  link: { color: dark ? p.success : '#07665F', fontWeight: '700', fontSize: 16 },
   hero: { backgroundColor: '#0D353B', padding: 20, gap: 10, borderRadius: 22 },
   kicker: { fontSize: 12, lineHeight: 17, letterSpacing: 0.8, fontWeight: '600', color: '#B0DCD6' },
   title: { fontSize: 27, color: '#FFFFFF', fontWeight: '700', letterSpacing: -0.6 },
   badge: { alignSelf: 'flex-start', borderRadius: 10, overflow: 'hidden', fontSize: 14, lineHeight: 20,
     fontWeight: '600', color: '#FFE3AC', backgroundColor: '#314849', paddingVertical: 6, paddingHorizontal: 10 },
-  card: { backgroundColor: '#FFFFFF', padding: 18, borderRadius: 20, borderWidth: 1, borderColor: '#DCE9E8', gap: 5 },
-  caption: { fontSize: 14, lineHeight: 20, color: '#48636B' },
-  value: { fontSize: 17, lineHeight: 24, fontWeight: '600', color: '#102B35' },
-  time: { fontSize: 26, color: '#075E56', fontWeight: '700', fontVariant: ['tabular-nums'] },
-  rule: { backgroundColor: '#DCE9E8', height: 1, marginVertical: 10 },
+  card: { backgroundColor: p.surface, padding: 18, borderRadius: 20, borderWidth: 1, borderColor: p.line, gap: 5 },
+  caption: { fontSize: 14, lineHeight: 20, color: p.muted },
+  value: { fontSize: 17, lineHeight: 24, fontWeight: '600', color: p.heading },
+  time: { fontSize: 26, color: dark ? p.success : '#075E56', fontWeight: '700', fontVariant: ['tabular-nums'] },
+  rule: { backgroundColor: p.line, height: 1, marginVertical: 10 },
   service: { marginTop: 8 },
-  input: { minHeight: 50, marginTop: 9, backgroundColor: '#F8FBFB', color: '#102B35', borderRadius: 12,
+  input: { minHeight: 50, marginTop: 9, backgroundColor: p.canvas, color: p.heading, borderRadius: 12,
     borderWidth: 1, borderColor: '#708D91', paddingHorizontal: 12, fontSize: 17 },
-  status: { color: '#07574F', backgroundColor: '#E6F7F2', padding: 12, marginTop: 12, borderRadius: 12,
+  status: { color: p.success, backgroundColor: p.successTint, padding: 12, marginTop: 12, borderRadius: 12,
     overflow: 'hidden', fontSize: 15, lineHeight: 22 },
-  warning: { color: '#78440B', backgroundColor: '#FFF1DB' },
+  warning: { color: p.warning, backgroundColor: p.warningTint },
   button: { marginTop: 9, minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 13,
     backgroundColor: '#087D73', paddingHorizontal: 12, paddingVertical: 10 },
   inactive: { backgroundColor: '#526E72' },
   buttonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700', textAlign: 'center' },
   dim: { opacity: 0.65 },
 });
+
+const sheets = new WeakMap<Palette, ReturnType<typeof makeStyles>>();
+function useStyles() {
+  const { palette, dark } = useTheme();
+  const cached = sheets.get(palette);
+  if (cached) return cached;
+  const created = makeStyles(palette, dark);
+  sheets.set(palette, created);
+  return created;
+}

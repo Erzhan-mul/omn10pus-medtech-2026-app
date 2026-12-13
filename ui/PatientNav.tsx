@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { palette } from './theme';
+import { useTheme, type Palette } from './theme';
 import { Text } from './typography';
 
 const tabs = [
@@ -11,6 +11,8 @@ export type PatientTab = typeof tabs[number][0];
 type Props = { active: PatientTab; onSelect: (tab: PatientTab) => void; disabled?: boolean };
 
 function Glyph({ tab, selected }: { tab: PatientTab; selected: boolean }) {
+  const s = useStyles();
+  const { palette } = useTheme();
   const color = selected ? palette.patient : palette.muted;
   const border = { borderColor: color };
   const stroke = { backgroundColor: color };
@@ -37,6 +39,7 @@ function Glyph({ tab, selected }: { tab: PatientTab; selected: boolean }) {
 }
 
 export function PatientNav({ active, onSelect, disabled = false }: Props) {
+  const s = useStyles();
   const index = Math.max(0, tabs.findIndex(([id]) => id === active));
   const indicator = useRef(new Animated.Value(index)).current;
   const [width, setWidth] = useState(0);
@@ -104,7 +107,7 @@ export function PatientNav({ active, onSelect, disabled = false }: Props) {
   );
 }
 
-const s = StyleSheet.create({
+const makeStyles = (palette: Palette, dark: boolean) => StyleSheet.create({
   outer: { paddingTop: 3, paddingBottom: 7, paddingHorizontal: 12, backgroundColor: palette.canvas },
   bar: { width: '100%', maxWidth: 560, alignSelf: 'center', flexDirection: 'row', position: 'relative', borderRadius: 27,
     borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, boxShadow: '0px 3px 15px rgba(27,28,64,0.09)' },
@@ -135,3 +138,13 @@ const s = StyleSheet.create({
   avatarBody: { position: 'absolute', left: 4, top: 13, width: 16, height: 9, borderWidth: 1.7,
     borderTopLeftRadius: 8, borderTopRightRadius: 8, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
 });
+
+const sheets = new WeakMap<Palette, ReturnType<typeof makeStyles>>();
+function useStyles() {
+  const { palette, dark } = useTheme();
+  const cached = sheets.get(palette);
+  if (cached) return cached;
+  const created = makeStyles(palette, dark);
+  sheets.set(palette, created);
+  return created;
+}

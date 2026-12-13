@@ -4,9 +4,10 @@ import {
   StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import { Text } from './typography';
+import { PressMotion } from './PressMotion';
 import { StudioHeader } from './StudioBackdrop';
 import { PatientNav } from './PatientNav';
-import { palette as p, shape } from './theme';
+import { useTheme, type Palette, shape } from './theme';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
 import {
   awaitingRead, groupVisits, matchesSelection, publishedNote, timingText, unresolvedSelections, visitsWithReceipts,
@@ -46,6 +47,7 @@ function byDay(slots: Slot[]) {
 }
 
 function Heading({ children, step }: { children: React.ReactNode; step?: number }) {
+  const s = useStyles();
   return (
     <View style={s.headingRow}>
       {step != null && (
@@ -59,6 +61,8 @@ function Heading({ children, step }: { children: React.ReactNode; step?: number 
 }
 
 function CalendarMark() {
+  const s = useStyles();
+  const { palette: p } = useTheme();
   const color = p.patient;
   return (
     <View style={[s.calendar, { borderColor: color }]} accessible={false}>
@@ -70,6 +74,7 @@ function CalendarMark() {
 }
 
 function Path({ period, ready }: { period: Period; ready: boolean }) {
+  const s = useStyles();
   const steps = [
     { label: 'Учебная запись подтверждена', done: true },
     { label: timingText[period], done: false },
@@ -95,6 +100,7 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
 }
 
 function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; period: Period }) {
+  const s = useStyles();
   const note = publishedNote(item);
   const reference = visitReference(item.id);
   const [expanded, setExpanded] = useState(true);
@@ -144,6 +150,8 @@ type PatientProps = {
 };
 
 export default function Patient({ api, name = 'Пациент', onBookingState }: PatientProps) {
+  const s = useStyles();
+  const { palette: p } = useTheme();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const request = useRef(0);
   const lock = useRef(false);
@@ -519,20 +527,20 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                         const active = currentDay[0] === day;
                         const label = group[0].label.split('·')[0].trim() || day;
                         return (
-                          <Pressable key={day} accessibilityRole="radio" accessibilityState={{ checked: active }}
+                          <PressMotion key={day} contentStyle={s.dateMotion} selected={active} accessibilityRole="radio" aria-checked={active} accessibilityState={{ checked: active }}
                             disabled={sending} testID={'patient-day-' + day}
                             accessibilityLabel={dateBadge(day) + ', ' + label}
                             onPress={() => setDay(day)}
-                            style={({pressed}) => [s.day, active && s.dayActive, pressed && s.pressed]}>
+                            style={({pressed}) => [s.day, active && s.dayActive, pressed && (active ? s.activePress : s.datePress)]}>
                             <Text style={[s.weekday, active && s.white]}>{dateBadge(day)}</Text>
                             <Text style={[s.dayNumber, active && s.white]}>{label}</Text>
-                          </Pressable>
+                          </PressMotion>
                         );
                       })}
                     </View>
                     <View style={s.slotList}>
                       {currentSlots.map((slot,index) => (
-                        <Pressable key={slot.id} accessibilityRole="button" disabled={busy || stale}
+                        <PressMotion key={slot.id} contentStyle={s.timeMotion} accessibilityRole="button" disabled={busy || stale}
                           accessibilityLabel={slot.doctorName + ', ' + slot.label}
                           accessibilityHint="Открыть подтверждение записи" testID={'patient-slot-' + slot.id}
                           onPress={() => chooseTime(slot)}
@@ -541,7 +549,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                           <Text style={s.timeText}>{slot.startsAt.slice(11, 16)}</Text>
                           <Text style={s.clinician}>{slot.doctorName}</Text>
                           <View style={s.chevron} accessible={false} />
-                        </Pressable>
+                        </PressMotion>
                       ))}
                     </View>
                   </>
@@ -655,7 +663,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
   );
 }
 
-const s = StyleSheet.create({
+const makeStyles = (p: Palette, dark: boolean) => StyleSheet.create({
   page: { flex: 1, backgroundColor: p.canvas },
   content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 20,
     paddingTop: 12, paddingBottom: 34, gap: 16 },
@@ -677,8 +685,8 @@ const s = StyleSheet.create({
     borderRightWidth: 2, borderBottomWidth: 2, borderColor: p.patient },
   link: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: p.patient },
   home: { gap: 12 },
-  ticket: { overflow: 'hidden', borderRadius: 28, borderColor: '#DCE1EF', borderWidth: 1, backgroundColor: p.surface },
-  ticketTop: { position: 'relative', overflow: 'hidden', minHeight: 148, padding: 18, gap: 8, backgroundColor: '#151F3C' },
+  ticket: { overflow: 'hidden', borderRadius: 28, borderColor: p.line, borderWidth: 1, backgroundColor: p.surface },
+  ticketTop: { position: 'relative', overflow: 'hidden', minHeight: 148, padding: 18, gap: 8, backgroundColor: dark ? '#2D2945' : '#151F3C' },
   ticketArtwork: { position: 'absolute', right: -55, top: -46, width: 218, height: 238 },
   ticketRing: { position: 'absolute', top: 18, right: 12, width: 164, height: 203, borderRadius: 108,
     borderWidth: 1, borderColor: 'rgba(214,225,255,0.14)', transform: [{ rotate: '29deg' }] },
@@ -698,7 +706,7 @@ const s = StyleSheet.create({
   shortcut: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, padding: 16,
     backgroundColor: p.surface, borderWidth: 1, borderColor: p.line, borderRadius: shape.button,
     boxShadow: '0px 2px 10px rgba(25,32,62,0.045)' },
-  white: { color: p.surface },
+  white: { color: p.onFill },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heading: { fontSize: 20, lineHeight: 26, color: p.heading, fontWeight: '700', letterSpacing: -0.35, flexShrink: 1 },
   number: { minWidth: 24, minHeight: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
@@ -726,12 +734,16 @@ const s = StyleSheet.create({
   day: { flexGrow: 1, flexBasis: 81, minHeight: 64, alignItems: 'center', justifyContent: 'center',
     borderRadius: shape.button, paddingHorizontal: 7, paddingVertical: 8, gap: 1,
     backgroundColor: p.surface, borderColor: p.line, borderWidth: 1 },
-  dayActive: { backgroundColor: p.patient, borderColor: p.patient },
+  dayActive: { backgroundColor: p.filledPatient, borderColor: p.filledPatient },
+  dateMotion: { alignItems: 'center', gap: 1 },
+  datePress: { backgroundColor: p.patientTint, borderColor: p.patient },
+  activePress: { opacity: 0.82 },
   weekday: { color: p.muted, fontSize: 13, lineHeight: 19, fontWeight: '500' },
   dayNumber: { color: p.heading, fontSize: 16, lineHeight: 21, fontWeight: '700', textAlign: 'center' },
   slotList: { backgroundColor: p.surface, borderColor: p.line, borderWidth: 1, overflow: 'hidden',
     borderRadius: shape.card },
-  time: { flexDirection: 'row', gap: 14, minHeight: 64, alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10 },
+  time: { minHeight: 64, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 10 },
+  timeMotion: { flexDirection: 'row', gap: 14, alignItems: 'center' },
   separator: { borderTopWidth: 1, borderTopColor: p.line },
   timeText: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: p.heading, fontVariant: ['tabular-nums'] },
   clinician: { flex: 1, color: p.muted, fontSize: 15, lineHeight: 22, fontWeight: '400' },
@@ -744,7 +756,7 @@ const s = StyleSheet.create({
 
   reviewCard: { borderRadius: shape.card, backgroundColor: p.surface, borderWidth: 1,
     borderColor: p.line, overflow: 'hidden' },
-  reviewHeader: { flexDirection: 'row', alignItems: 'center', padding: 18, backgroundColor: '#FCE8F3', gap: 12 },
+  reviewHeader: { flexDirection: 'row', alignItems: 'center', padding: 18, backgroundColor: p.review, gap: 12 },
   reviewDate: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: p.heading, flexShrink: 1, letterSpacing: -0.3,
     fontVariant: ['tabular-nums'] },
   reviewDetails: { padding: 18, gap: 14 },
@@ -753,15 +765,15 @@ const s = StyleSheet.create({
     borderRadius: shape.button, overflow: 'hidden' },
   advice: { color: p.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 4 },
   cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    minHeight: 50, backgroundColor: p.patient, borderRadius: shape.button, padding: 13, marginTop: 3, boxShadow: '0px 4px 12px rgba(145,0,77,0.19)' },
-  ctaText: { color: p.surface, textAlign: 'center', fontSize: 16, lineHeight: 21, fontWeight: '600', flexShrink: 1 },
+    minHeight: 50, backgroundColor: p.filledPatient, borderRadius: shape.button, padding: 13, marginTop: 3, boxShadow: '0px 4px 12px rgba(145,0,77,0.19)' },
+  ctaText: { color: p.onFill, textAlign: 'center', fontSize: 16, lineHeight: 21, fontWeight: '600', flexShrink: 1 },
   back: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   message: { padding: 14, borderRadius: shape.button, backgroundColor: p.successTint,
     flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  seal: { backgroundColor: p.success, marginTop: 1, width: 22, height: 22, borderRadius: 11,
+  seal: { backgroundColor: p.filledSuccess, marginTop: 1, width: 22, height: 22, borderRadius: 11,
     alignItems: 'center', justifyContent: 'center' },
   tick: { width: 10, height: 6, marginTop: -2, borderLeftWidth: 2, borderBottomWidth: 2,
-    borderColor: p.surface, transform: [{ rotate: '-45deg' }] },
+    borderColor: p.onFill, transform: [{ rotate: '-45deg' }] },
   receipt: { flex: 1, color: p.success, fontWeight: '600', fontSize: 15, lineHeight: 22 },
   warning: { backgroundColor: p.warningTint },
   warningText: { flex: 1, color: p.warning, fontSize: 15, lineHeight: 22, fontWeight: '600' },
@@ -790,7 +802,7 @@ const s = StyleSheet.create({
   clock: { borderColor: p.patient },
   pin: { width: 6, height: 6, borderRadius: 3, backgroundColor: p.patient },
   done: { backgroundColor: p.success, borderColor: p.success },
-  check: { color: p.surface, fontSize: 11, lineHeight: 13, fontWeight: '700' },
+  check: { color: p.onFill, fontSize: 11, lineHeight: 13, fontWeight: '700' },
   stage: { flex: 1, color: p.muted, fontSize: 14, lineHeight: 20, paddingBottom: 6 },
   timing: { color: p.heading, fontWeight: '600' },
   next: { color: p.muted, fontSize: 14, lineHeight: 20, borderTopWidth: 1, borderTopColor: p.line, paddingTop: 10 },
@@ -804,3 +816,13 @@ const s = StyleSheet.create({
   pressed: { opacity: 0.74 },
   disabled: { opacity: 0.58 },
 });
+
+const sheets = new WeakMap<Palette, ReturnType<typeof makeStyles>>();
+function useStyles() {
+  const { palette, dark } = useTheme();
+  const cached = sheets.get(palette);
+  if (cached) return cached;
+  const created = makeStyles(palette, dark);
+  sheets.set(palette, created);
+  return created;
+}

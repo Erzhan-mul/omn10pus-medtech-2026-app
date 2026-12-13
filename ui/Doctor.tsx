@@ -4,9 +4,10 @@ import {
   Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
 } from 'react-native';
 import { Text, TextInput } from './typography';
+import { PressMotion } from './PressMotion';
 import { StudioHeader } from './StudioBackdrop';
 import { visitReference, type Api, type Appointment, type Catalog } from '../api';
-import { palette as p, shape } from './theme';
+import { useTheme, type Palette, shape } from './theme';
 
 const labels = { booked: 'Запись', draft: 'Черновик', published: 'Опубликовано' } as const;
 const example = { summary: 'Уточнили время и филиал.', next: 'Проверить номер визита в разделе «Мои приёмы».' };
@@ -33,6 +34,8 @@ function formatProtocol({ summary, next }: Protocol): string {
 }
 
 function Status({ visit }: { visit: Appointment }) {
+  const s = useStyles();
+  const { palette: p } = useTheme();
   const published = visit.status === 'published', draft = visit.status === 'draft';
   const color = published ? p.success : draft ? p.warning : p.doctor;
   const backgroundColor = published ? p.successTint : draft ? p.warningTint : p.doctorTint;
@@ -56,18 +59,20 @@ function recordCount(count: number) {
 function DateChoice({ title, count, selected, onPress }: {
   title: string; count: number; selected: boolean; onPress: () => void;
 }) {
+  const s = useStyles();
   return (
-    <Pressable accessibilityRole="radio" aria-checked={selected}
+    <PressMotion testID={title === "Все даты" ? "doctor-date-all" : "doctor-date-" + title} selected={selected} contentStyle={s.dateMotion} accessibilityRole="radio" aria-checked={selected}
       accessibilityLabel={title + ', ' + recordCount(count)}
-      style={({ pressed }) => [s.choice, selected && s.chosen, pressed && s.pressed]} onPress={onPress}
+      style={({ pressed }) => [s.choice, selected && s.chosen, pressed && (selected ? s.activePress : s.datePress)]} onPress={onPress}
     >
       <Text style={[s.choiceText, selected && s.inverse]}>{title}</Text>
       <Text style={[s.choiceCount, selected && s.inverse]}>{recordCount(count)}</Text>
-    </Pressable>
+    </PressMotion>
   );
 }
 
 function ClinicMark() {
+  const s = useStyles();
   return (
     <View style={s.clinicMark} accessible={false}>
       <View style={s.building}>
@@ -83,6 +88,8 @@ type ActionProps = {
   title: string; onPress: () => void; disabled?: boolean; secondary?: boolean; testID?: string;
 };
 function Action({ title, onPress, disabled, secondary, testID }: ActionProps) {
+  const s = useStyles();
+  const { palette: p } = useTheme();
   return (
     <Pressable
       testID={testID} accessibilityRole="button" accessibilityState={{ disabled: !!disabled }}
@@ -95,6 +102,7 @@ function Action({ title, onPress, disabled, secondary, testID }: ActionProps) {
 }
 
 function Summary({ visit }: { visit: Appointment }) {
+  const s = useStyles();
   return (
     <View style={s.summary}>
       <View style={s.row}>
@@ -116,6 +124,8 @@ function Summary({ visit }: { visit: Appointment }) {
 type DoctorProps = { api: Api; onEditorState?: (state: 'idle' | 'dirty' | 'saving') => void };
 
 export default function Doctor({ api, onEditorState }: DoctorProps) {
+  const s = useStyles();
+  const { palette: p } = useTheme();
   const compact = useWindowDimensions().width < 360;
   const [visits, setVisits] = useState<Appointment[]>([]);
   const [catalog, setCatalog] = useState<Catalog>({ clinics: [], slots: [], services: [] });
@@ -287,6 +297,8 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
 type EditorProps = DoctorProps & { visit: Appointment; history: Appointment[]; back: () => void; recheck: () => void; onSaved: (v: Appointment) => void };
 
 function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: EditorProps) {
+  const s = useStyles();
+  const { palette: p } = useTheme();
   const compact = useWindowDimensions().width < 360;
   const [focus, setFocus] = useState<keyof Protocol | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -467,7 +479,7 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
   );
 }
 
-const s = StyleSheet.create({
+const makeStyles = (p: Palette, dark: boolean) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: p.canvas },
   page: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 32 },
   compact: { paddingHorizontal: 14 },
@@ -506,10 +518,13 @@ const s = StyleSheet.create({
     paddingVertical: 9, paddingHorizontal: 12, borderRadius: shape.button, borderWidth: 1,
     backgroundColor: p.surface, borderColor: p.line,
   },
-  chosen: { backgroundColor: p.doctor, borderColor: p.doctor, boxShadow: '0px 2px 7px rgba(23,85,181,0.18)' },
+  chosen: { backgroundColor: p.filledDoctor, borderColor: p.filledDoctor, boxShadow: '0px 2px 7px rgba(23,85,181,0.18)' },
+  dateMotion: { alignItems: 'center', gap: 2 },
+  datePress: { backgroundColor: p.doctorTint, borderColor: p.doctor },
+  activePress: { opacity: 0.82 },
   choiceText: { color: p.heading, fontSize: 15, lineHeight: 21, fontWeight: '600' },
   choiceCount: { color: p.muted, fontSize: 13, lineHeight: 19, fontWeight: '500' },
-  inverse: { color: p.surface },
+  inverse: { color: p.onFill },
   slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   slot: {
     flexGrow: 1, flexBasis: '45%', minWidth: 114, backgroundColor: p.canvas, color: p.muted,
@@ -558,10 +573,10 @@ const s = StyleSheet.create({
   dot: { width: 7, height: 7, borderRadius: 4 },
   button: {
     minHeight: 50, maxWidth: '100%', paddingHorizontal: 16, paddingVertical: 12,
-    justifyContent: 'center', alignItems: 'center', borderRadius: shape.button, backgroundColor: p.doctor,
+    justifyContent: 'center', alignItems: 'center', borderRadius: shape.button, backgroundColor: p.filledDoctor,
   },
   secondary: { minHeight: 48, paddingVertical: 10, backgroundColor: p.surface, borderWidth: 1, borderColor: p.line },
-  actionText: { maxWidth: '100%', color: p.surface, fontWeight: '600', fontSize: 16, lineHeight: 21, textAlign: 'center' },
+  actionText: { maxWidth: '100%', color: p.onFill, fontWeight: '600', fontSize: 16, lineHeight: 21, textAlign: 'center' },
   secondaryText: { color: p.doctor, fontSize: 15, lineHeight: 22 },
   link: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: p.doctor },
   protocolLink: {
@@ -574,18 +589,28 @@ const s = StyleSheet.create({
   },
   down: { transform: [{ rotate: '135deg' }] },
   up: { transform: [{ rotate: '-45deg' }] },
-  disabled: { backgroundColor: '#EDF0F6', borderColor: '#EDF0F6' },
+  disabled: { backgroundColor: p.inactive, borderColor: p.inactive },
   pressed: { opacity: 0.76 },
   faded: { opacity: 0.6 },
   field: {
-    borderRadius: shape.input, borderWidth: 1, borderColor: '#8C95A7', backgroundColor: p.surface,
+    borderRadius: shape.input, borderWidth: 1, borderColor: p.field, backgroundColor: p.surface,
     padding: 12, minHeight: 94, maxHeight: 200, color: p.body, fontSize: 16, lineHeight: 22,
   },
   focused: { borderColor: p.doctor, borderWidth: 2, padding: 11 },
   single: { minHeight: 50 },
-  overlay: { flex: 1, backgroundColor: 'rgba(6,20,52,0.48)', justifyContent: 'center', alignItems: 'center', padding: 16 },
+  overlay: { flex: 1, backgroundColor: dark ? 'rgba(5,8,17,0.75)' : 'rgba(6,20,52,0.48)', justifyContent: 'center', alignItems: 'center', padding: 16 },
   dialog: { maxHeight: '92%', width: '100%', maxWidth: 480, backgroundColor: p.surface, borderRadius: shape.card, padding: 20, gap: 12 },
   modalBody: { flexGrow: 0, flexShrink: 1 },
   modalContent: { gap: 12 },
   preview: { backgroundColor: p.canvas, padding: 12, borderRadius: shape.input },
 });
+
+const sheets = new WeakMap<Palette, ReturnType<typeof makeStyles>>();
+function useStyles() {
+  const { palette, dark } = useTheme();
+  const cached = sheets.get(palette);
+  if (cached) return cached;
+  const created = makeStyles(palette, dark);
+  sheets.set(palette, created);
+  return created;
+}

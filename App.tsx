@@ -9,7 +9,7 @@ import Patient from './ui/Patient';
 import Doctor from './ui/Doctor';
 import MyDocPilot, { pilotEnabled } from './ui/MyDocPilot';
 import { StudioBackdrop } from './ui/StudioBackdrop';
-import { palette, shape } from './ui/theme';
+import { useTheme, type Palette, shape, ThemeProvider } from './ui/theme';
 import { Text, TextInput, TypographyProvider } from './ui/typography';
 
 declare const process: { env: { EXPO_PUBLIC_DEMO_URL?: string } };
@@ -40,15 +40,25 @@ function demoOrigin(input: string): string | null {
 }
 
 function DemoBadge({ embedded = false }: { embedded?: boolean }) {
+  const s = useStyles();
+  const { dark, toggle } = useTheme();
   return (
     <View style={[s.banner, embedded && s.heroBadge]}>
-      <View style={s.dot} />
-      <Text style={s.bannerText}>Демо · вымышленные данные</Text>
+      <View style={s.bannerLabel}>
+        <View style={s.dot} />
+        <Text style={s.bannerText}>Демо · вымышленные данные</Text>
+      </View>
+      {!embedded && <Pressable testID="theme-session" accessibilityRole="switch"
+        accessibilityLabel="Тёмная тема" aria-checked={dark} accessibilityState={{ checked: dark }} onPress={toggle}
+        style={({pressed}) => [s.themePill, pressed && s.themePressed]}>
+        <Text style={s.themeLabel}>{dark ? 'Светлая' : 'Тёмная'}</Text>
+      </Pressable>}
     </View>
   );
 }
 
 function PulseMark() {
+  const s = useStyles();
   return (
     <View style={s.mark} accessible={false}>
       <View style={[s.pulse, s.pulseLeft]} />
@@ -60,6 +70,7 @@ function PulseMark() {
 }
 
 function RoleIcon({ patient }: { patient: boolean }) {
+  const s = useStyles();
   return (
     <View style={[s.iconBox, patient && s.iconPatient]} accessible={false}>
       {patient ? (
@@ -79,6 +90,8 @@ function RoleIcon({ patient }: { patient: boolean }) {
 }
 
 function AppScreen() {
+  const s = useStyles();
+  const { palette, dark, toggle } = useTheme();
   const [pilot, setPilot] = useState(false);
   const { width } = useWindowDimensions();
   const [session, setSession] = useState<Session | null>(null);
@@ -163,7 +176,7 @@ function AppScreen() {
   const mode = baseUrl ? 'Общий демостенд' : 'На этом устройстве';
   return (
     <SafeAreaView style={s.safe}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {pilotEnabled && pilot ? (
           <MyDocPilot onClose={() => setPilot(false)} />
@@ -248,6 +261,14 @@ function AppScreen() {
                 );
               })}
               {!!error && !expanded && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
+              <Pressable testID="theme-entry" accessibilityRole="switch" accessibilityLabel="Тёмная тема" aria-checked={dark}
+                accessibilityState={{ checked: dark }} onPress={toggle}
+                style={({pressed}) => [s.themeRow, pressed && s.themePressed]}>
+                <View style={s.flex}><Text style={s.mode}>Тёмная тема</Text></View>
+                <View style={[s.themeTrack, dark && s.themeTrackOn]} accessible={false}>
+                  <View style={s.themeThumb} />
+                </View>
+              </Pressable>
               <View style={[s.settings, expanded && s.settingsOpen]}>
                 <Pressable
                   accessibilityRole="button" accessibilityState={{ expanded }}
@@ -308,22 +329,22 @@ function AppScreen() {
 }
 
 export default function App() {
-  return <TypographyProvider><AppScreen /></TypographyProvider>;
+  return <ThemeProvider><TypographyProvider><AppScreen /></TypographyProvider></ThemeProvider>;
 }
 
-const s = StyleSheet.create({
+const makeStyles = (palette: Palette, dark: boolean) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.canvas },
   flex: { flex: 1, minWidth: 0 },
   scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 17, paddingBottom: 32 },
   narrow: { paddingHorizontal: 14 },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center' },
-  hero: { backgroundColor: '#DEEBFB', overflow: 'hidden', borderWidth: 1, borderColor: '#D2DDF1',
+  hero: { backgroundColor: dark ? '#232841' : '#DEEBFB', overflow: 'hidden', borderWidth: 1, borderColor: dark ? palette.line : '#D2DDF1',
     borderRadius: 34, paddingHorizontal: 19, paddingVertical: 19, minHeight: 300, marginBottom: 23 },
   heroNarrow: { minHeight: 279, paddingHorizontal: 16 },
   brandRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  mark: { width: 36, height: 36, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.83)',
-    borderColor: '#FFFFFF', borderWidth: 1 },
+  mark: { width: 36, height: 36, borderRadius: 13, backgroundColor: dark ? palette.surface : 'rgba(255,255,255,0.83)',
+    borderColor: dark ? palette.line : '#FFFFFF', borderWidth: 1 },
   pulse: { position: 'absolute', height: 2.5, borderRadius: 2, backgroundColor: palette.brand },
   pulseLeft: { width: 7, top: 17, left: 5 },
   pulseUp: { width: 10, top: 13, left: 9, transform: [{ rotate: '-60deg' }] },
@@ -332,17 +353,27 @@ const s = StyleSheet.create({
   brand: { fontSize: 24, letterSpacing: -0.9, fontWeight: '700', color: palette.heading },
   brandAccent: { color: palette.patient },
   label: { color: palette.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.3,
-    backgroundColor: 'rgba(255,255,255,0.83)', borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
+    backgroundColor: dark ? palette.surface : 'rgba(255,255,255,0.83)', borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
   heroStack: { marginTop: 26, maxWidth: '65%' },
-  heroKicker: { color: '#513A65', fontSize: 10, lineHeight: 15, fontWeight: '700', letterSpacing: 1.3, marginBottom: 8 },
+  heroKicker: { color: dark ? '#E0C5F2' : '#513A65', fontSize: 10, lineHeight: 15, fontWeight: '700', letterSpacing: 1.3, marginBottom: 8 },
   heading: { color: palette.heading, fontWeight: '700', fontSize: 37, lineHeight: 39, letterSpacing: -1.65 },
   headingNarrow: { fontSize: 31, lineHeight: 34, letterSpacing: -1.15 },
-  lead: { marginTop: 6, color: '#293C57', fontSize: 14, fontWeight: '500', lineHeight: 21, maxWidth: 158 },
-  banner: { backgroundColor: palette.warningTint, paddingVertical: 5, paddingHorizontal: 14,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  lead: { marginTop: 6, color: dark ? palette.body : '#293C57', fontSize: 14, fontWeight: '500', lineHeight: 21, maxWidth: 158 },
+  banner: { backgroundColor: palette.warningTint, paddingVertical: 2, paddingHorizontal: 14,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 7 },
+  bannerLabel: { minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  themePill: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 9, borderRadius: 15 },
+  themeLabel: { color: palette.warning, fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  themePressed: { backgroundColor: dark ? '#39415B' : '#EFE5F2' },
+  themeRow: { minHeight: 48, marginVertical: 4, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center',
+    borderWidth: 1, borderColor: palette.line, borderRadius: shape.button, backgroundColor: palette.surface },
+  themeTrack: { width: 39, minHeight: 24, borderRadius: 12, backgroundColor: '#68728A', padding: 3,
+    alignItems: 'flex-start', justifyContent: 'center' },
+  themeTrackOn: { backgroundColor: palette.filledPatient, alignItems: 'flex-end' },
+  themeThumb: { width: 18, height: 18, borderRadius: 9, backgroundColor: '#FFFFFF' },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: palette.warning },
   bannerText: { flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 17, color: palette.warning },
-  heroBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, marginTop: 13, borderRadius: 20, backgroundColor: '#FFF3DF' },
+  heroBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, marginTop: 13, borderRadius: 20, backgroundColor: palette.warningTint, paddingVertical: 5 },
   roleHeading: { marginBottom: 11, paddingHorizontal: 2 },
   roleTitle: { color: palette.heading, fontWeight: '700', fontSize: 23, lineHeight: 29, letterSpacing: -0.55 },
   card: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 78,
@@ -378,9 +409,9 @@ const s = StyleSheet.create({
   note: { color: palette.muted, fontSize: 14, lineHeight: 20 },
   input: { minHeight: 50, borderRadius: shape.input, paddingHorizontal: 13, borderColor: palette.line,
     borderWidth: 1, backgroundColor: palette.canvas, color: palette.body, fontSize: 16 },
-  action: { minHeight: 50, borderRadius: shape.button, backgroundColor: palette.doctor,
+  action: { minHeight: 50, borderRadius: shape.button, backgroundColor: palette.filledDoctor,
     justifyContent: 'center', alignItems: 'center', padding: 10 },
-  actionText: { color: palette.surface, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  actionText: { color: palette.onFill, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   local: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   link: { color: palette.doctor, fontSize: 14, fontWeight: '700' },
   patientLink: { color: palette.patient },
@@ -402,3 +433,13 @@ const s = StyleSheet.create({
   guard: { paddingVertical: 6, paddingHorizontal: 18, backgroundColor: palette.warningTint,
     color: palette.warning, fontSize: 12, lineHeight: 17 },
 });
+
+const sheets = new WeakMap<Palette, ReturnType<typeof makeStyles>>();
+function useStyles() {
+  const { palette, dark } = useTheme();
+  const cached = sheets.get(palette);
+  if (cached) return cached;
+  const created = makeStyles(palette, dark);
+  sheets.set(palette, created);
+  return created;
+}
