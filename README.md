@@ -35,6 +35,35 @@
 
 ---
 
+## Интерфейс приложения (реальные экраны Championship v2)
+
+<table>
+  <tr>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/01-home.png" alt="Стартовый экран 1-тап без логина" width="180" /><br />
+      <sub><b>1. Старт в 1 тап</b><br />Без стены логина и ПДн</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/02-ai-triage-live.png" alt="AI Smart Triage по живому прайсу MyDoc" width="180" /><br />
+      <sub><b>2. AI Smart Triage</b><br />Подбор по живому прайсу ₸</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/03-medcard-ai-explain.png" alt="Медкарта MyDoc status=1 и PHP serialize парсер" width="180" /><br />
+      <sub><b>3. Медкарта status=1</b><br />PHP <code>serialize()</code> + <code>a:0:{}</code></sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/05-sync-doctor-ai.png" alt="Живой сервер синхронизации Android и iPhone" width="180" /><br />
+      <sub><b>4. Sync Android ↔ iPhone</b><br />Роли, кассы и изоляция</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/04-diagnostics-rbac403.png" alt="Диагностика API для жюри и doctor-scope RBAC" width="180" /><br />
+      <sub><b>5. Диагностика жюри</b><br />FIFO 2 с · RBAC <code>403</code></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Проверка за 60 секунд (4 шага)
 
 1. **AI Smart Triage + живой каталог MyDoc API + честный офлайн:**
