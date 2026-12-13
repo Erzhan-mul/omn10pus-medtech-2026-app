@@ -1,3 +1,5 @@
+import { LocaleProvider, useLocale } from './ui/locale';
+import { LanguagePicker } from './ui/LanguagePicker';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, BackHandler, Keyboard, KeyboardAvoidingView, Platform,
@@ -40,18 +42,19 @@ function demoOrigin(input: string): string | null {
 }
 
 function DemoBadge({ embedded = false }: { embedded?: boolean }) {
+  const { t, errorText } = useLocale();
   const s = useStyles();
   const { dark, toggle } = useTheme();
   return (
     <View style={[s.banner, embedded && s.heroBadge]}>
       <View style={s.bannerLabel}>
         <View style={s.dot} />
-        <Text style={s.bannerText}>Демо · вымышленные данные</Text>
+        <Text style={s.bannerText} accessibilityLabel={t("Демо · вымышленные данные")}>{t(embedded ? "Демо · вымышленные данные" : "Демо-данные")}</Text>
       </View>
       {!embedded && <Pressable testID="theme-session" accessibilityRole="switch"
-        accessibilityLabel="Тёмная тема" aria-checked={dark} accessibilityState={{ checked: dark }} onPress={toggle}
+        accessibilityLabel={t("Тёмная тема")} aria-checked={dark} accessibilityState={{ checked: dark }} onPress={toggle}
         style={({pressed}) => [s.themePill, pressed && s.themePressed]}>
-        <Text style={s.themeLabel}>{dark ? 'Светлая' : 'Тёмная'}</Text>
+        <Text style={s.themeLabel}>{dark ? t("Светлая") : t("Тёмная")}</Text>
       </Pressable>}
     </View>
   );
@@ -90,6 +93,7 @@ function RoleIcon({ patient }: { patient: boolean }) {
 }
 
 function AppScreen() {
+  const { t, errorText } = useLocale();
   const s = useStyles();
   const { palette, dark, toggle } = useTheme();
   const [pilot, setPilot] = useState(false);
@@ -179,30 +183,30 @@ function AppScreen() {
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {pilotEnabled && pilot ? (
-          <MyDocPilot onClose={() => setPilot(false)} />
+          <View style={s.flex}><LanguagePicker banner><DemoBadge /></LanguagePicker><MyDocPilot onClose={() => setPilot(false)} /></View>
         ) : session ? (
           <View style={s.flex}>
-            <DemoBadge />
+            <LanguagePicker banner><DemoBadge /></LanguagePicker>
             <View style={[s.toolbar, width < 360 && s.narrow]}>
               <View style={[s.flex, s.sessionTitle]}>
                 <View accessible={false} style={[s.sessionStripe, session.role === 'patient' && s.patientStripe]} />
                 <View style={s.flex}>
                 <Text style={s.identity} numberOfLines={1}>
-                  {session.role === 'patient' ? 'Пациент · ' + session.name.replace(/\s*·\s*демо$/iu, '') : session.name}
+                  {session.role === 'patient' ? t("Пациент · ") + t(session.name).replace(/\s*·\s*(демо|demo)$/iu, '') : t(session.name)}
                 </Text>
-                <Text style={s.sub}>{mode}</Text>
+                <Text style={s.sub}>{t(mode)}</Text>
                 </View>
               </View>
               <Pressable
-                accessibilityRole="button" accessibilityLabel="Выйти и сменить роль"
+                accessibilityRole="button" accessibilityLabel={t("Выйти и сменить роль")}
                 testID="switch-role" disabled={editor !== 'idle'}
                 onPress={reset} style={({ pressed }) => [s.switchRole, session.role === 'patient' && s.switchPatient, editor !== 'idle' && s.disabled, pressed && s.pressed]}
               >
-                <Text style={[s.link, session.role === 'patient' && s.patientLink]}>Сменить роль</Text>
+                <Text style={[s.link, session.role === 'patient' && s.patientLink]}>{t("Сменить роль")}</Text>
               </Pressable>
             </View>
             {editor === 'dirty' && (
-              <Text accessibilityLiveRegion="polite" style={s.guard}>Перед сменой роли сохраните черновик или вернитесь к приёмам.</Text>
+              <Text accessibilityLiveRegion="polite" style={s.guard}>{t("Перед сменой роли сохраните черновик или вернитесь к приёмам.")}</Text>
             )}
             {session.role === 'patient' ? <Patient api={session.api} name={session.name} onBookingState={setEditor} /> : <Doctor api={session.api} onEditorState={setEditor} />}
           </View>
@@ -214,6 +218,7 @@ function AppScreen() {
             showsVerticalScrollIndicator={false}
           >
             <View style={s.content}>
+              <LanguagePicker><Text style={s.sub}>{t("Язык приложения")}</Text></LanguagePicker>
               <View style={[s.hero, width < 360 && s.heroNarrow]}>
                 <StudioBackdrop />
                 <View style={s.brandRow}>
@@ -224,15 +229,15 @@ function AppScreen() {
                   <Text style={s.label}>OMN10PUS</Text>
                 </View>
                 <View style={s.heroStack}>
-                  <Text style={s.heroKicker}>ЛИЧНЫЙ КАБИНЕТ</Text>
-                  <Text accessibilityRole="header" style={[s.heading, width < 360 && s.headingNarrow]}>{'Приёмы\nпод рукой'}</Text>
-                  <Text style={s.lead}>Запись, расписание и заметки врача в одном месте.</Text>
+                  <Text style={s.heroKicker}>{t("ЛИЧНЫЙ КАБИНЕТ")}</Text>
+                  <Text accessibilityRole="header" style={[s.heading, width < 360 && s.headingNarrow]}>{t("Приёмы\nпод рукой")}</Text>
+                  <Text style={s.lead}>{t("Запись, расписание и заметки врача в одном месте.")}</Text>
                 </View>
                 <DemoBadge embedded />
               </View>
               <View style={s.roleHeading}>
-                <Text accessibilityRole="header" style={s.roleTitle}>Выберите роль</Text>
-                <Text style={s.description}>Для показа выберите «Север»: врач увидит вашу запись.</Text>
+                <Text accessibilityRole="header" style={s.roleTitle}>{t("Выберите роль")}</Text>
+                <Text style={s.description}>{t("Для показа выберите «Север»: врач увидит вашу запись.")}</Text>
               </View>
 
               {roles.map(({ role, title, description }) => {
@@ -241,15 +246,15 @@ function AppScreen() {
                 return (
                   <Pressable
                     key={role} testID={'enter-' + role}
-                    accessibilityRole="button" accessibilityLabel={title} accessibilityHint={description}
+                    accessibilityRole="button" accessibilityLabel={t(title)} accessibilityHint={t(description)}
                     accessibilityState={{ busy, disabled: busy }}
                     disabled={busy} onPress={() => enter(role)}
                     style={({ pressed }) => [s.card, pressed && (patient ? s.patientPressed : s.doctorPressed)]}
                   >
                     <RoleIcon patient={patient} />
                     <View style={s.flex}>
-                      <Text style={s.cardTitle}>{busy ? 'Входим…' : title}</Text>
-                      <Text style={s.description}>{description}</Text>
+                      <Text style={s.cardTitle}>{busy ? t("Входим…") : t(title)}</Text>
+                      <Text style={s.description}>{t(description)}</Text>
                     </View>
                     {busy ? <ActivityIndicator color={patient ? palette.patient : palette.doctor} /> : (
                       <View style={s.arrow} accessible={false}>
@@ -260,11 +265,11 @@ function AppScreen() {
                   </Pressable>
                 );
               })}
-              {!!error && !expanded && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
-              <Pressable testID="theme-entry" accessibilityRole="switch" accessibilityLabel="Тёмная тема" aria-checked={dark}
+              {!!error && !expanded && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{errorText(error)}</Text>}
+              <Pressable testID="theme-entry" accessibilityRole="switch" accessibilityLabel={t("Тёмная тема")} aria-checked={dark}
                 accessibilityState={{ checked: dark }} onPress={toggle}
                 style={({pressed}) => [s.themeRow, pressed && s.themePressed]}>
-                <View style={s.flex}><Text style={s.mode}>Тёмная тема</Text></View>
+                <View style={s.flex}><Text style={s.mode}>{t("Тёмная тема")}</Text></View>
                 <View style={[s.themeTrack, dark && s.themeTrackOn]} accessible={false}>
                   <View style={s.themeThumb} />
                 </View>
@@ -272,7 +277,7 @@ function AppScreen() {
               <View style={[s.settings, expanded && s.settingsOpen]}>
                 <Pressable
                   accessibilityRole="button" accessibilityState={{ expanded }}
-                  accessibilityLabel={'Режим: ' + mode + '. Настроить демостенд'}
+                  accessibilityLabel={t("Режим: ") + t(mode) + t(". Настроить демостенд")}
                   onPress={() => {
                     reset();
                     setDraft(baseUrl || configuredURL);
@@ -281,43 +286,43 @@ function AppScreen() {
                   style={({ pressed }) => [s.row, pressed && s.pressed]}
                 >
                   <View style={s.flex}>
-                    <Text style={s.sub}>Данные</Text>
-                    <Text style={s.mode}>{mode}</Text>
+                    <Text style={s.sub}>{t("Данные")}</Text>
+                    <Text style={s.mode}>{t(mode)}</Text>
                   </View>
-                  <Text style={s.link}>{expanded ? 'Свернуть' : 'Изменить'}</Text>
+                  <Text style={s.link}>{expanded ? t("Свернуть") : t("Изменить")}</Text>
                 </Pressable>
                 {expanded && (
                   <View style={s.panel}>
-                    <Text style={s.note}>Для работы на двух телефонах укажите один адрес тестового сервера команды. Не вводите адрес МИС или персональные данные.</Text>
+                    <Text style={s.note}>{t("Для работы на двух телефонах укажите один адрес тестового сервера команды. Не вводите адрес МИС или персональные данные.")}</Text>
                     <TextInput
-                      testID="demo-url" accessibilityLabel="Адрес демостенда"
+                      testID="demo-url" accessibilityLabel={t("Адрес демостенда")}
                       value={draft} placeholder="https://demo.example.org" placeholderTextColor={palette.muted}
                       autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={256}
                       returnKeyType="done" onSubmitEditing={() => applyMode(draft)}
                       onChangeText={text => { setDraft(text); setError(''); }}
                       style={s.input}
                     />
-                    {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
+                    {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{errorText(error)}</Text>}
                     <Pressable accessibilityRole="button" disabled={!draft.trim()}
                       onPress={() => applyMode(draft)}
                       style={({ pressed }) => [s.action, !draft.trim() && s.disabled, pressed && s.pressed]}>
-                      <Text style={s.actionText}>Использовать демостенд</Text>
+                      <Text style={s.actionText}>{t("Использовать демостенд")}</Text>
                     </Pressable>
                     <Pressable accessibilityRole="button" onPress={() => applyMode('')}
                       style={({ pressed }) => [s.local, pressed && s.pressed]}>
-                      <Text style={s.link}>На этом устройстве</Text>
+                      <Text style={s.link}>{t("На этом устройстве")}</Text>
                     </Pressable>
                   </View>
                 )}
               </View>
               {!expanded && <Text style={s.foot}>{baseUrl
-                ? 'Для работы с общими данными нужна сеть.'
-                : 'Записи сохраняются при смене роли до перезапуска приложения.'}</Text>}
+                ? t("Для работы с общими данными нужна сеть.")
+                : t("Записи сохраняются при смене роли до перезапуска приложения.")}</Text>}
               {pilotEnabled && !expanded && (
                 <Pressable testID="open-mydoc-pilot" accessibilityRole="button"
                   onPress={() => { reset(); setPilot(true); }}
                   style={({ pressed }) => [s.local, pressed && s.pressed]}>
-                  <Text style={s.link}>Закрытый пилот MyDoc</Text>
+                  <Text style={s.link}>{t("Закрытый пилот MyDoc")}</Text>
                 </Pressable>
               )}
             </View>
@@ -329,7 +334,7 @@ function AppScreen() {
 }
 
 export default function App() {
-  return <ThemeProvider><TypographyProvider><AppScreen /></TypographyProvider></ThemeProvider>;
+  return <LocaleProvider><ThemeProvider><TypographyProvider><AppScreen /></TypographyProvider></ThemeProvider></LocaleProvider>;
 }
 
 const makeStyles = (palette: Palette, dark: boolean) => StyleSheet.create({
@@ -339,7 +344,7 @@ const makeStyles = (palette: Palette, dark: boolean) => StyleSheet.create({
   narrow: { paddingHorizontal: 14 },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center' },
   hero: { backgroundColor: dark ? '#232841' : '#DEEBFB', overflow: 'hidden', borderWidth: 1, borderColor: dark ? palette.line : '#D2DDF1',
-    borderRadius: 34, paddingHorizontal: 19, paddingVertical: 19, minHeight: 300, marginBottom: 23 },
+    borderRadius: 34, marginTop: 9, paddingHorizontal: 19, paddingVertical: 19, minHeight: 300, marginBottom: 23 },
   heroNarrow: { minHeight: 279, paddingHorizontal: 16 },
   brandRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: 8 },

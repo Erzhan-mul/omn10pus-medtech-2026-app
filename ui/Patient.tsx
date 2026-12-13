@@ -1,3 +1,4 @@
+import { useLocale } from './locale';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, AppState, BackHandler, Pressable, RefreshControl, ScrollView,
@@ -74,6 +75,7 @@ function CalendarMark() {
 }
 
 function Path({ period, ready }: { period: Period; ready: boolean }) {
+  const { t } = useLocale();
   const s = useStyles();
   const steps = [
     { label: 'Учебная запись подтверждена', done: true },
@@ -81,8 +83,8 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
     { label: ready ? 'Заметка опубликована' : 'Опубликованных заметок пока нет', done: ready },
   ];
   return (
-    <View style={s.path} accessible accessibilityLabel={'Путь визита: ' + steps.map(x => x.label).join('. ')}>
-      <Text style={s.pathTitle}>Путь визита</Text>
+    <View style={s.path} accessible accessibilityLabel={t("Путь визита: ") + steps.map(x => t(x.label)).join('. ')}>
+      <Text style={s.pathTitle}>{t("Путь визита")}</Text>
       {steps.map((step, index) => (
         <View key={step.label} style={s.step}>
           <View style={s.track} accessible={false}>
@@ -92,7 +94,7 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
               {index === 1 && <View style={s.pin} />}
             </View>
           </View>
-          <Text style={[s.stage, index === 1 && s.timing, step.done && s.activeText]}>{step.label}</Text>
+          <Text style={[s.stage, index === 1 && s.timing, step.done && s.activeText]}>{t(step.label)}</Text>
         </View>
       ))}
     </View>
@@ -100,6 +102,7 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
 }
 
 function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; period: Period }) {
+  const { t, visitTime, noteText } = useLocale();
   const s = useStyles();
   const note = publishedNote(item);
   const reference = visitReference(item.id);
@@ -109,34 +112,34 @@ function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; pe
   return (
     <View style={s.card} testID={'patient-visit-' + item.id}>
       <View style={[s.spread, s.visitHeader]}>
-        <Text style={s.date}>{period === 'undated' ? 'Время не уточнено' : item.slotLabel}</Text>
-        <Text style={s.id} selectable accessibilityLabel={'Запись номер ' + reference + ', филиал ' + site.name}>
+        <Text style={s.date}>{period === 'undated' ? t("Время не уточнено") : visitTime(item.startsAt, item.slotLabel)}</Text>
+        <Text style={s.id} selectable accessibilityLabel={t("Запись номер ") + reference + t(", филиал ") + t(site.name)}>
           № {reference}
         </Text>
       </View>
       <View style={s.detail}>
-        <Text style={s.strong}>{item.serviceName}</Text>
-        <Text style={s.body}>{item.doctorName}</Text>
-        <Text style={s.caption}><Text style={s.branch}>{site.name}</Text> · {site.address}</Text>
+        <Text style={s.strong}>{t(item.serviceName)}</Text>
+        <Text style={s.body}>{t(item.doctorName)}</Text>
+        <Text style={s.caption}><Text style={s.branch}>{t(site.name)}</Text> · {t(site.address)}</Text>
       </View>
       <Path period={period} ready={!!note} />
       {note ? (
         <View style={s.published}>
           <Pressable testID={'patient-toggle-note-' + item.id} accessibilityRole="button"
-            accessibilityLabel={noteTitle + ', запись ' + reference + (expanded ? '. Скрыть' : '. Открыть')}
+            accessibilityLabel={t(noteTitle) + t(", запись ") + reference + (expanded ? t(". Скрыть") : t(". Открыть"))}
             aria-expanded={expanded} onPress={() => setExpanded(value => !value)}
             style={({ pressed }) => [s.noteToggle, pressed && s.pressed]}>
-            <Text style={s.resultTitle}>{noteTitle}</Text>
-            <Text style={s.link}>{expanded ? 'Скрыть' : 'Открыть'}</Text>
+            <Text style={s.resultTitle}>{t(noteTitle)}</Text>
+            <Text style={s.link}>{expanded ? t("Скрыть") : t("Открыть")}</Text>
           </Pressable>
-          {expanded && <Text style={s.result} selectable>{note}</Text>}
-          <Text style={s.disclosure}>Демо-протокол · не отправлен в МИС</Text>
+          {expanded && <Text style={s.result} selectable>{noteText(note)}</Text>}
+          <Text style={s.disclosure}>{t("Демо-протокол · не отправлен в МИС")}</Text>
         </View>
       ) : (
         <Text style={s.next}>
-          {period === 'upcoming' ? 'Сверьте время и адрес филиала. Заметка появится здесь после публикации.'
-            : period === 'past' ? 'Нажмите «Обновить», чтобы проверить, появилась ли заметка.'
-              : 'При уточнении времени назовите номер записи и филиал.'}
+          {period === 'upcoming' ? t("Сверьте время и адрес филиала. Заметка появится здесь после публикации.")
+            : period === 'past' ? t("Нажмите «Обновить», чтобы проверить, появилась ли заметка.")
+              : t("При уточнении времени назовите номер записи и филиал.")}
         </Text>
       )}
     </View>
@@ -150,6 +153,7 @@ type PatientProps = {
 };
 
 export default function Patient({ api, name = 'Пациент', onBookingState }: PatientProps) {
+  const { t, visitTime, dayLabel, errorText } = useLocale();
   const s = useStyles();
   const { palette: p } = useTheme();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -327,8 +331,8 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
       <ScrollView ref={scroll} style={s.page} contentContainerStyle={[s.content, width < 370 && s.narrow]}
         refreshControl={<RefreshControl refreshing={refreshing && !!data} tintColor={p.patient}
           enabled={!sending} onRefresh={() => void refresh()} />}>
-        <StudioHeader role="patient" title={titles[screen]} scene={screen}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Обновить данные"
+        <StudioHeader role="patient" title={t(titles[screen])} scene={screen}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("Обновить данные")}
             accessibilityState={{ disabled: busy, busy: refreshing }} disabled={busy}
             testID="patient-refresh" onPress={() => void refresh()} style={({pressed}) => [s.refreshIcon, pressed && s.pressed]}>
             {refreshing ? <ActivityIndicator size="small" color={p.patient} /> : (
@@ -344,36 +348,32 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                 <View style={s.tick} />
               </View>
             )}
-            <Text style={notice.kind === 'ok' ? s.receipt : s.error}>{notice.text}</Text>
+            <Text style={notice.kind === 'ok' ? s.receipt : s.error}>{errorText(notice.text)}</Text>
           </View>
         )}
         {screen === 'schedule' && !busy && !stale && alternative && (
           <Pressable accessibilityRole="button" testID="patient-next-slot"
-            accessibilityLabel={'Другое время: ' + alternative.label + ', ' + alternative.doctorName}
+            accessibilityLabel={t("Другое время: ") + visitTime(alternative.startsAt, alternative.label) + ', ' + t(alternative.doctorName)}
             onPress={() => chooseTime(alternative)}
             style={({pressed}) => [s.suggestion, pressed && s.pressed]}>
             <View style={s.grow}>
-              <Text style={s.tag}>Ближайшее свободное время</Text>
-              <Text style={s.strong}>{alternative.label}</Text>
-              <Text style={s.body}>{alternative.doctorName}</Text>
+              <Text style={s.tag}>{t("Ближайшее свободное время")}</Text>
+              <Text style={s.strong}>{visitTime(alternative.startsAt, alternative.label)}</Text>
+              <Text style={s.body}>{t(alternative.doctorName)}</Text>
             </View>
             <View style={s.chevron} />
           </Pressable>
         )}
         {!review && !refreshing && !stale && receipts.some(r => r.choice.site.id === site?.id) && (
-          <Text style={s.advisory} testID="patient-syncing" accessibilityLiveRegion="polite">
-            Квитанция получена, но список на демостенде ещё не обновился. Не повторяйте запись. Нажмите «Обновить».
-          </Text>
+          <Text style={s.advisory} testID="patient-syncing" accessibilityLiveRegion="polite">{t("Квитанция получена, но список на демостенде ещё не обновился. Не повторяйте запись. Нажмите «Обновить».")}</Text>
         )}
         {!review && !refreshing && checking.map(({ slot, service: requested }) => (
           <View key={slot.id} accessibilityRole="alert" style={[s.message, s.warning]} testID="patient-unconfirmed">
-            <Text style={s.warningText}>
-              Статус записи неизвестен: {requested.name}, {slot.label}. Не отправляйте её повторно. Нажмите «Обновить», чтобы проверить список приёмов.
-            </Text>
+            <Text style={s.warningText}>{t("Статус записи неизвестен:")} {t(requested.name)}, {visitTime(slot.startsAt, slot.label)}{t(". Не отправляйте её повторно. Нажмите «Обновить», чтобы проверить список приёмов.")}</Text>
           </View>
         ))}
-        {!data && refreshing && <ActivityIndicator size="large" color={p.patient} accessibilityLabel="Загрузка расписания" />}
-        {data && !site && <Text style={s.body}>Доступных клиник пока нет.</Text>}
+        {!data && refreshing && <ActivityIndicator size="large" color={p.patient} accessibilityLabel={t("Загрузка расписания")} />}
+        {data && !site && <Text style={s.body}>{t("Доступных клиник пока нет.")}</Text>}
         {screen === 'home' && site && (
           <View style={s.home} testID="patient-home">
             <View style={s.ticket}>
@@ -383,19 +383,19 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                   <View style={s.ticketRing} /><View style={[s.ticketRing, s.ticketRingInner]} />
                   <View style={s.ticketStar} />
                 </View>
-                <Text style={s.ticketLabel}>БЛИЖАЙШИЙ ПРИЁМ</Text>
+                <Text style={s.ticketLabel}>{t("БЛИЖАЙШИЙ ПРИЁМ")}</Text>
                 {upcoming[0] ? (
                   <View style={s.ticketCopy}>
-                    <Text style={s.ticketTitle}>{upcoming[0].slotLabel}</Text>
-                    <Text style={s.ticketBody}>{upcoming[0].serviceName}</Text>
-                    <Text style={s.ticketMuted}>{upcoming[0].doctorName}</Text>
+                    <Text style={s.ticketTitle}>{visitTime(upcoming[0].startsAt, upcoming[0].slotLabel)}</Text>
+                    <Text style={s.ticketBody}>{t(upcoming[0].serviceName)}</Text>
+                    <Text style={s.ticketMuted}>{t(upcoming[0].doctorName)}</Text>
                   </View>
                 ) : (
                   <View style={s.ticketCopy}>
-                    <Text style={s.ticketTitle}>Приёмов пока нет</Text>
+                    <Text style={s.ticketTitle}>{t("Приёмов пока нет")}</Text>
                     <Text style={s.ticketMuted}>
-                      {checking.length ? 'Ждём подтверждения записи. Обновите список приёмов.'
-                        : 'Можно выбрать удобное время в этом филиале.'}
+                      {checking.length ? t("Ждём подтверждения записи. Обновите список приёмов.")
+                        : t("Можно выбрать удобное время в этом филиале.")}
                     </Text>
                   </View>
                 )}
@@ -403,22 +403,22 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
               <View style={s.ticketFoot}>
                 <View style={s.branchStatus} accessible={false} />
                 <View style={s.grow}>
-                  <Text style={s.strong}>{site.name}</Text>
-                  <Text style={s.caption}>{site.address}</Text>
+                  <Text style={s.strong}>{t(site.name)}</Text>
+                  <Text style={s.caption}>{t(site.address)}</Text>
                 </View>
               </View>
             </View>
             <Pressable testID="patient-home-schedule" accessibilityRole="button" disabled={busy || stale}
               onPress={() => open('schedule')}
               style={({pressed}) => [s.cta, (busy || stale) && s.disabled, pressed && s.pressed]}>
-              <Text style={s.ctaText}>{upcoming.length ? 'Записаться ещё' : 'Выбрать время'}</Text>
+              <Text style={s.ctaText}>{upcoming.length ? t("Записаться ещё") : t("Выбрать время")}</Text>
             </Pressable>
             <Pressable testID="patient-home-visits" accessibilityRole="button" disabled={busy}
               onPress={() => open('visits')}
               style={({pressed}) => [s.shortcut, busy && s.disabled, pressed && s.pressed]}>
               <View style={s.grow}>
-                <Text style={s.strong}>Мои приёмы</Text>
-                <Text style={s.caption}>Записи, история и заметки врача</Text>
+                <Text style={s.strong}>{t("Мои приёмы")}</Text>
+                <Text style={s.caption}>{t("Записи, история и заметки врача")}</Text>
               </View>
               <View style={s.chevron} />
             </Pressable>
@@ -429,49 +429,49 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
             <View style={s.card}>
               <View style={s.profileRow}>
                 <View style={s.avatar} accessible={false}>
-                  <Text style={s.initial}>{name.trim().charAt(0).toUpperCase() || 'П'}</Text>
+                  <Text style={s.initial}>{name.trim().charAt(0).toUpperCase() || t("П")}</Text>
                 </View>
                 <View style={s.grow}>
-                  <Text style={s.strong}>{name}</Text>
-                  <Text style={s.caption}>Демо-профиль пациента</Text>
+                  <Text style={s.strong}>{t(name)}</Text>
+                  <Text style={s.caption}>{t("Демо-профиль пациента")}</Text>
                 </View>
               </View>
               <View style={s.divider} />
               {site && (
                 <View style={s.detail}>
-                  <Text style={s.caption}>Выбранный филиал</Text>
-                  <Text style={s.strong}>{site.name}</Text>
-                  <Text style={s.body}>{site.address}</Text>
+                  <Text style={s.caption}>{t("Выбранный филиал")}</Text>
+                  <Text style={s.strong}>{t(site.name)}</Text>
+                  <Text style={s.body}>{t(site.address)}</Text>
                 </View>
               )}
               <View style={s.detail}>
-                <Text style={s.caption}>Где хранятся записи</Text>
-                <Text style={s.strong}>{api.demoMode === 'offline' ? 'На этом устройстве' : 'На общем демостенде'}</Text>
+                <Text style={s.caption}>{t("Где хранятся записи")}</Text>
+                <Text style={s.strong}>{api.demoMode === 'offline' ? t("На этом устройстве") : t("На общем демостенде")}</Text>
                 <Text style={s.body}>
                   {api.demoMode === 'offline'
-                    ? 'После перезапуска приложения локальные записи сбросятся.'
-                    : 'Для обновления записей нужно подключение к демостенду.'}
+                    ? t("После перезапуска приложения локальные записи сбросятся.")
+                    : t("Для обновления записей нужно подключение к демостенду.")}
                 </Text>
               </View>
             </View>
-            <Text style={s.advice}>Все данные вымышленные. Записи и протоколы не отправляются в МИС MyDoc.</Text>
+            <Text style={s.advice}>{t("Все данные вымышленные. Записи и протоколы не отправляются в МИС MyDoc.")}</Text>
             <Pressable testID="patient-profile-visits" accessibilityRole="button" disabled={busy}
               onPress={() => open('visits')}
               style={({pressed}) => [s.shortcut, busy && s.disabled, pressed && s.pressed]}>
-              <Text style={[s.strong, s.grow]}>Приёмы и история</Text>
+              <Text style={[s.strong, s.grow]}>{t("Приёмы и история")}</Text>
               <View style={s.chevron} />
             </Pressable>
           </View>
         )}
         {site && (screen === 'schedule' || screen === 'visits') && (
           <View style={s.section}>
-            <Heading step={screen === 'schedule' ? 1 : undefined}>Филиал</Heading>
+            <Heading step={screen === 'schedule' ? 1 : undefined}>{t("Филиал")}</Heading>
             <View style={s.flow}>
               {sites.map(c => {
                 const active = site.id === c.id;
                 return (
                   <Pressable key={c.id} accessibilityRole="radio" accessibilityState={{ checked: active }}
-                    accessibilityLabel={c.name + ', ' + c.address} testID={'patient-clinic-' + c.id}
+                    accessibilityLabel={t(c.name) + ', ' + t(c.address)} testID={'patient-clinic-' + c.id}
                     disabled={busy}
                     onPress={() => {
                       if (active || lock.current) return;
@@ -481,12 +481,12 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                     }}
                     style={({ pressed }) => [s.clinic, active && s.chosen, pressed && s.pressed]}>
                     <View style={s.branchLine}>
-                      <Text style={[s.strong, s.grow, active && s.selectedText]}>{c.name.replace(/ · демо$/, '')}</Text>
+                      <Text style={[s.strong, s.grow, active && s.selectedText]}>{t(c.name.replace(/ · демо$/u, ''))}</Text>
                       <View style={[s.radio, active && s.radioActive]} accessible={false}>
                         {active && <View style={s.radioDot} />}
                       </View>
                     </View>
-                    <Text style={s.caption}>{c.address}</Text>
+                    <Text style={s.caption}>{t(c.address)}</Text>
                   </Pressable>
                 );
               })}
@@ -496,7 +496,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
         {site && screen === 'schedule' && (
           <>
             <View style={s.section}>
-              <Heading step={2}>Услуга</Heading>
+              <Heading step={2}>{t("Услуга")}</Heading>
               <View style={s.flow}>
                 {services.map(v => (
                   <Pressable key={v.id} accessibilityRole="radio"
@@ -507,32 +507,32 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                     <View style={[s.radio, service?.id === v.id && s.radioActive]} accessible={false}>
                       {service?.id === v.id && <View style={s.radioDot} />}
                     </View>
-                    <Text style={[s.optionText, service?.id === v.id && s.selectedText]}>{v.name}</Text>
+                    <Text style={[s.optionText, service?.id === v.id && s.selectedText]}>{t(v.name)}</Text>
                   </Pressable>
                 ))}
               </View>
-              {!services.length && <Text style={s.body}>Для этого филиала нет расписания.</Text>}
+              {!services.length && <Text style={s.body}>{t("Для этого филиала нет расписания.")}</Text>}
             </View>
             {!!service && (
               <View style={s.section}>
                 <View style={s.spread}>
-                  <Heading step={3}>Дата и время</Heading>
+                  <Heading step={3}>{t("Дата и время")}</Heading>
                   <Text style={s.caption}>UTC+5</Text>
                 </View>
-                {!slots.length && <Text style={s.body}>Нет свободного времени. Выберите другую услугу или филиал.</Text>}
+                {!slots.length && <Text style={s.body}>{t("Нет свободного времени. Выберите другую услугу или филиал.")}</Text>}
                 {!!currentDay && (
                   <>
                     <View style={s.flow}>
                       {days.map(([day, group]) => {
                         const active = currentDay[0] === day;
-                        const label = group[0].label.split('·')[0].trim() || day;
+                        const label = dayLabel(day, group[0].label.split('·')[0].trim() || day);
                         return (
                           <PressMotion key={day} contentStyle={s.dateMotion} selected={active} accessibilityRole="radio" aria-checked={active} accessibilityState={{ checked: active }}
                             disabled={sending} testID={'patient-day-' + day}
-                            accessibilityLabel={dateBadge(day) + ', ' + label}
+                            accessibilityLabel={t(dateBadge(day)) + ', ' + label}
                             onPress={() => setDay(day)}
                             style={({pressed}) => [s.day, active && s.dayActive, pressed && (active ? s.activePress : s.datePress)]}>
-                            <Text style={[s.weekday, active && s.white]}>{dateBadge(day)}</Text>
+                            <Text style={[s.weekday, active && s.white]}>{t(dateBadge(day))}</Text>
                             <Text style={[s.dayNumber, active && s.white]}>{label}</Text>
                           </PressMotion>
                         );
@@ -541,13 +541,13 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                     <View style={s.slotList}>
                       {currentSlots.map((slot,index) => (
                         <PressMotion key={slot.id} contentStyle={s.timeMotion} accessibilityRole="button" disabled={busy || stale}
-                          accessibilityLabel={slot.doctorName + ', ' + slot.label}
-                          accessibilityHint="Открыть подтверждение записи" testID={'patient-slot-' + slot.id}
+                          accessibilityLabel={t(slot.doctorName) + ', ' + visitTime(slot.startsAt, slot.label)}
+                          accessibilityHint={t("Открыть подтверждение записи")} testID={'patient-slot-' + slot.id}
                           onPress={() => chooseTime(slot)}
                           style={({pressed}) => [s.time, index > 0 && s.separator,
                             (busy || stale) && s.disabled, pressed && s.selectedRow]}>
                           <Text style={s.timeText}>{slot.startsAt.slice(11, 16)}</Text>
-                          <Text style={s.clinician}>{slot.doctorName}</Text>
+                          <Text style={s.clinician}>{t(slot.doctorName)}</Text>
                           <View style={s.chevron} accessible={false} />
                         </PressMotion>
                       ))}
@@ -565,43 +565,41 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                 <View style={s.reviewCard}>
                   <View style={s.reviewHeader}>
                     <CalendarMark />
-                    <Text style={s.reviewDate}>{selected.label}</Text>
+                    <Text style={s.reviewDate}>{visitTime(selected.startsAt, selected.label)}</Text>
                   </View>
                   <View style={s.reviewDetails}>
                     <View style={s.detail}>
-                      <Text style={s.caption}>Услуга и врач</Text>
-                      <Text style={s.strong}>{service.name}</Text>
-                      <Text style={s.body}>{selected.doctorName}</Text>
+                      <Text style={s.caption}>{t("Услуга и врач")}</Text>
+                      <Text style={s.strong}>{t(service.name)}</Text>
+                      <Text style={s.body}>{t(selected.doctorName)}</Text>
                     </View>
                     <View style={s.divider} />
                     <View style={s.detail}>
-                      <Text style={s.caption}>Куда прийти</Text>
-                      <Text style={s.strong}>{site.name}</Text>
-                      <Text style={s.body}>{site.address}</Text>
+                      <Text style={s.caption}>{t("Куда прийти")}</Text>
+                      <Text style={s.strong}>{t(site.name)}</Text>
+                      <Text style={s.body}>{t(site.address)}</Text>
                     </View>
                   </View>
                 </View>
-                <Text style={site.id === 'south' ? s.advisory : s.advice}>
-                  Это учебная запись. В МИС MyDoc она не отправится.
-                  {site.id === 'south' && ' Врач из демо видит только записи филиала «Север». Для показа обеих ролей выберите «Север».'}
+                <Text style={site.id === 'south' ? s.advisory : s.advice}>{t("Это учебная запись. В МИС MyDoc она не отправится.")}{site.id === 'south' && t(" Врач из демо видит только записи филиала «Север». Для показа обеих ролей выберите «Север».")}
                 </Text>
                 <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || stale, busy: sending }}
                   disabled={busy || stale} onPress={() => void confirm()} testID="patient-confirm"
                   style={({ pressed }) => [s.cta, (busy || stale) && s.disabled, pressed && s.pressed]}>
                   {sending && <ActivityIndicator size="small" color="white" />}
-                  <Text style={s.ctaText}>{sending ? 'Подтверждаем…' : 'Подтвердить запись'}</Text>
+                  <Text style={s.ctaText}>{sending ? t("Подтверждаем…") : t("Подтвердить запись")}</Text>
                 </Pressable>
               </>
             ) : (
               <View style={s.card}>
-                <Text style={s.body}>Окно больше недоступно. Выберите другое время.</Text>
+                <Text style={s.body}>{t("Окно больше недоступно. Выберите другое время.")}</Text>
                 {!!slots[0] && !busy && !stale && (
                   <Pressable accessibilityRole="button" testID="patient-reselect" onPress={() => chooseTime(slots[0])}
                     style={({pressed}) => [s.suggestion, pressed && s.pressed]}>
                     <View style={s.grow}>
-                      <Text style={s.tag}>Свободное время</Text>
-                      <Text style={s.strong}>{slots[0].label}</Text>
-                      <Text style={s.body}>{slots[0].doctorName}</Text>
+                      <Text style={s.tag}>{t("Свободное время")}</Text>
+                      <Text style={s.strong}>{visitTime(slots[0].startsAt, slots[0].label)}</Text>
+                      <Text style={s.body}>{t(slots[0].doctorName)}</Text>
                     </View>
                     <View style={s.chevron} />
                   </Pressable>
@@ -610,19 +608,19 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
             )}
             <Pressable accessibilityRole="button" disabled={sending} onPress={() => open('schedule')}
               style={s.back} testID="patient-change-time">
-              <Text style={s.link}>Изменить выбор</Text>
+              <Text style={s.link}>{t("Изменить выбор")}</Text>
             </Pressable>
           </View>
         )}
         {site && screen === 'visits' && (
           <>
             <View style={s.section} testID="patient-upcoming">
-              <Heading>Предстоящие приёмы</Heading>
+              <Heading>{t("Предстоящие приёмы")}</Heading>
               {!upcoming.length && (
                 <View style={s.card}>
-                  <Text style={s.body}>В этой клинике пока нет предстоящих приёмов.</Text>
+                  <Text style={s.body}>{t("В этой клинике пока нет предстоящих приёмов.")}</Text>
                   <Pressable accessibilityRole="button" style={s.refresh} onPress={() => open('schedule')}>
-                    <Text style={s.link}>Выбрать время</Text>
+                    <Text style={s.link}>{t("Выбрать время")}</Text>
                   </Pressable>
                 </View>
               )}
@@ -630,28 +628,28 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
             </View>
             {!!undated.length && (
               <View style={s.section} testID="patient-undated">
-                <Heading>Время требует уточнения</Heading>
+                <Heading>{t("Время требует уточнения")}</Heading>
                 {undated.map(v => <VisitCard key={v.id} item={v} site={site} period="undated" />)}
               </View>
             )}
             <View style={s.section} testID="patient-history">
-              <Heading>История записей</Heading>
-              {!past.length && <Text style={s.body}>В этой клинике пока нет прошлых записей.</Text>}
+              <Heading>{t("История записей")}</Heading>
+              {!past.length && <Text style={s.body}>{t("В этой клинике пока нет прошлых записей.")}</Text>}
               {past.map(v => <VisitCard key={v.id} item={v} site={site} period="past" />)}
             </View>
             {(site.bonusPoints != null || site.balanceDueKzt != null) && (
               <View style={s.section}>
-                <Heading>Расчёты · {site.name}</Heading>
+                <Heading>{t("Расчёты ·")} {t(site.name)}</Heading>
                 <View style={s.card}>
                   {site.bonusPoints != null && (
-                    <View style={s.spread}><Text style={s.body}>Бонусы</Text>
+                    <View style={s.spread}><Text style={s.body}>{t("Бонусы")}</Text>
                       <Text style={s.strong}>{site.bonusPoints}</Text></View>
                   )}
                   {site.balanceDueKzt != null && (
-                    <View style={s.spread}><Text style={s.body}>К оплате</Text>
+                    <View style={s.spread}><Text style={s.body}>{t("К оплате")}</Text>
                       <Text style={s.strong}>{site.balanceDueKzt.toLocaleString('ru-RU')} ₸</Text></View>
                   )}
-                  <Text style={s.caption}>Демо-баланс этого филиала. Оплата не подключена.</Text>
+                  <Text style={s.caption}>{t("Демо-баланс этого филиала. Оплата не подключена.")}</Text>
                 </View>
               </View>
             )}

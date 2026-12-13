@@ -1,3 +1,4 @@
+import { useLocale } from './locale';
 import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
 import { useTheme, type Palette } from './theme';
@@ -110,6 +111,7 @@ function SceneArt({ scene }: { scene: Scene }) {
 export function StudioHeader({ title, role, scene = 'home', children }: {
   title: string; role: 'patient' | 'doctor'; scene?: Exclude<Scene, 'doctor'>; children: ReactNode;
 }) {
+  const { t } = useLocale();
   const s = useStyles();
   const doctor = role === 'doctor';
   return (
@@ -117,7 +119,7 @@ export function StudioHeader({ title, role, scene = 'home', children }: {
       <SceneArt scene={doctor ? 'doctor' : scene} />
       <View style={s.copy}>
         <Text style={[s.label, doctor && s.clinicianText]}>
-          {doctor ? 'КАБИНЕТ ВРАЧА' : 'КАБИНЕТ ПАЦИЕНТА'}
+          {doctor ? t("КАБИНЕТ ВРАЧА") : t("КАБИНЕТ ПАЦИЕНТА")}
         </Text>
         <Text accessibilityRole="header" style={s.title}>{title}</Text>
       </View>

@@ -1,3 +1,4 @@
+import { useLocale } from './locale';
 import { useTheme, type Palette } from './theme';
 import React, { useEffect, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -90,6 +91,7 @@ function describe(pilot: Pilot) {
 }
 
 export default function MyDocPilot({ onClose }: { onClose: () => void }) {
+  const { t } = useLocale();
   const s = useStyles();
   const code = useRef('');
   const current = useRef<AbortController | null>(null);
@@ -153,31 +155,31 @@ export default function MyDocPilot({ onClose }: { onClose: () => void }) {
       <View style={s.content}>
         <Pressable testID="pilot-back" accessibilityRole="button" disabled={writing}
           onPress={onClose} style={({ pressed }) => [s.back, (pressed || writing) && s.dim]}>
-          <Text style={s.link}>‹  К выбору роли</Text>
+          <Text style={s.link}>{t("‹  К выбору роли")}</Text>
         </Pressable>
         <View style={s.hero}>
-          <Text style={s.kicker}>OMN10PUS  /  ЗАКРЫТЫЙ ПИЛОТ</Text>
-          <Text accessibilityRole="header" style={s.title}>Тестовая запись</Text>
-          <Text style={s.badge}>{!pilot ? 'Доступ для оператора' :
-            fixture ? 'Симуляция · без обращения в MyDoc' : 'MyDoc · тестовый контур'}</Text>
+          <Text style={s.kicker}>{t("OMN10PUS  /  ЗАКРЫТЫЙ ПИЛОТ")}</Text>
+          <Text accessibilityRole="header" style={s.title}>{t("Тестовая запись")}</Text>
+          <Text style={s.badge}>{!pilot ? t("Доступ для оператора") :
+            fixture ? t("Симуляция · без обращения в MyDoc") : t("MyDoc · тестовый контур")}</Text>
         </View>
         <View style={s.card}>
           {slot ? (
             <>
-              <Text style={s.caption}>Время клиники · UTC+5</Text>
+              <Text style={s.caption}>{t("Время клиники · UTC+5")}</Text>
               <Text style={s.time}>{slot.start} – {slot.end}</Text>
               <Text style={s.value}>{slot.date.split('-').reverse().join('.')}</Text>
               <View style={s.rule} />
-              <Text style={s.caption}>Филиал</Text>
+              <Text style={s.caption}>{t("Филиал")}</Text>
               <Text style={s.value}>{slot.branch}</Text>
-              <Text style={[s.caption, s.service]}>Услуга</Text>
+              <Text style={[s.caption, s.service]}>{t("Услуга")}</Text>
               <Text style={s.value}>{slot.service}</Text>
             </>
           ) : !busy && (
             <>
-              <Text style={s.value}>Код оператора</Text>
-              <Text style={s.caption}>Введите 24–128 символов. Не используйте пароль или ключ MyDoc.</Text>
-              <TextInput testID="pilot-code" accessibilityLabel="Код оператора" style={s.input}
+              <Text style={s.value}>{t("Код оператора")}</Text>
+              <Text style={s.caption}>{t("Введите 24–128 символов. Не используйте пароль или ключ MyDoc.")}</Text>
+              <TextInput testID="pilot-code" accessibilityLabel={t("Код оператора")} style={s.input}
                 secureTextEntry autoComplete="off" importantForAutofill="no" textContentType="none"
                 autoCapitalize="none" autoCorrect={false} spellCheck={false} maxLength={129} returnKeyType="go"
                 onChangeText={text => { code.current = text; setValid(operatorCode.test(text)); setFailed(false); }}
@@ -185,13 +187,13 @@ export default function MyDocPilot({ onClose }: { onClose: () => void }) {
             </>
           )}
           <Text testID="pilot-status" accessibilityRole={warning ? 'alert' : 'text'} accessibilityLiveRegion="polite"
-            style={[s.status, warning && s.warning]}>{status}</Text>
+            style={[s.status, warning && s.warning]}>{t(status)}</Text>
           {!busy && (!pilot || pilot.status === 'ready') && (
             <Pressable testID={pilot ? 'pilot-book' : 'pilot-load'} accessibilityRole="button"
               disabled={!pilot && !valid} onPress={() => void run(pilot)}
               style={({ pressed }) => [s.button, !pilot && !valid && s.inactive, pressed && s.dim]}>
-              <Text style={s.buttonText}>{!pilot ? 'Проверить окно' :
-                fixture ? 'Подтвердить симуляцию' : 'Подтвердить тестовую запись'}</Text>
+              <Text style={s.buttonText}>{!pilot ? t("Проверить окно") :
+                fixture ? t("Подтвердить симуляцию") : t("Подтвердить тестовую запись")}</Text>
             </Pressable>
           )}
         </View>

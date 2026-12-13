@@ -1,3 +1,4 @@
+import { useLocale } from './locale';
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useTheme, type Palette } from './theme';
@@ -40,6 +41,7 @@ function Glyph({ tab, selected }: { tab: PatientTab; selected: boolean }) {
 
 export function PatientNav({ active, onSelect, disabled = false }: Props) {
   const s = useStyles();
+  const { t } = useLocale();
   const index = Math.max(0, tabs.findIndex(([id]) => id === active));
   const indicator = useRef(new Animated.Value(index)).current;
   const [width, setWidth] = useState(0);
@@ -93,13 +95,13 @@ export function PatientNav({ active, onSelect, disabled = false }: Props) {
         {tabs.map(([id, label]) => {
           const chosen = active === id;
           return <Pressable
-            key={id} testID={'patient-tab-' + id} accessibilityRole="tab" accessibilityLabel={label}
+            key={id} testID={'patient-tab-' + id} accessibilityRole="tab" accessibilityLabel={t(label)}
             aria-selected={chosen} accessibilityState={{ selected: chosen, disabled }} disabled={disabled}
             onPress={() => { if (!chosen) onSelect(id); }}
             style={({ pressed }) => [s.tab, pressed && !disabled && s.pressed]}
           >
             <Glyph tab={id} selected={chosen} />
-            <Text style={[s.label, chosen && s.labelActive]}>{label}</Text>
+            <Text style={[s.label, chosen && s.labelActive]}>{t(label)}</Text>
           </Pressable>;
         })}
       </View>

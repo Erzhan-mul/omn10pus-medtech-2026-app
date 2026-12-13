@@ -1,3 +1,4 @@
+import { useLocale, type Lang } from './locale';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, BackHandler, FlatList, Keyboard,
@@ -34,6 +35,7 @@ function formatProtocol({ summary, next }: Protocol): string {
 }
 
 function Status({ visit }: { visit: Appointment }) {
+  const { t } = useLocale();
   const s = useStyles();
   const { palette: p } = useTheme();
   const published = visit.status === 'published', draft = visit.status === 'draft';
@@ -42,7 +44,7 @@ function Status({ visit }: { visit: Appointment }) {
   return (
     <View style={[s.tag, { backgroundColor }]}>
       <View accessible={false} style={published ? s.check : [s.dot, { backgroundColor: color }]} />
-      <Text style={[s.tagText, { color }]}>{labels[visit.status]}</Text>
+      <Text style={[s.tagText, { color }]}>{visit.status === "booked" ? t("Запись подтверждена") : t(labels[visit.status])}</Text>
     </View>
   );
 }
@@ -50,23 +52,25 @@ function Status({ visit }: { visit: Appointment }) {
 const dayKey = (iso?: string) => iso?.split('T')[0] ?? '';
 const weekdays = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 
-function recordCount(count: number) {
+function recordCount(count: number, t: (key: string) => string, lang: Lang) {
+  if (lang !== "ru") return count + t(count === 1 ? " запись" : " записей");
   const tail = count % 100;
-  if (tail >= 11 && tail <= 14) return count + ' записей';
-  return count + (count % 10 === 1 ? ' запись' : count % 10 >= 2 && count % 10 <= 4 ? ' записи' : ' записей');
+  if (tail >= 11 && tail <= 14) return count + t(' записей');
+  return count + t(count % 10 === 1 ? ' запись' : count % 10 >= 2 && count % 10 <= 4 ? ' записи' : ' записей');
 }
 
-function DateChoice({ title, count, selected, onPress }: {
-  title: string; count: number; selected: boolean; onPress: () => void;
+function DateChoice({ title, day, count, selected, onPress }: {
+  title: string; day?: string; count: number; selected: boolean; onPress: () => void;
 }) {
   const s = useStyles();
+  const { t, lang } = useLocale();
   return (
-    <PressMotion testID={title === "Все даты" ? "doctor-date-all" : "doctor-date-" + title} selected={selected} contentStyle={s.dateMotion} accessibilityRole="radio" aria-checked={selected}
-      accessibilityLabel={title + ', ' + recordCount(count)}
+    <PressMotion testID={day ? "doctor-date-" + day : "doctor-date-all"} selected={selected} contentStyle={s.dateMotion} accessibilityRole="radio" aria-checked={selected}
+      accessibilityLabel={title + ', ' + recordCount(count, t, lang)}
       style={({ pressed }) => [s.choice, selected && s.chosen, pressed && (selected ? s.activePress : s.datePress)]} onPress={onPress}
     >
       <Text style={[s.choiceText, selected && s.inverse]}>{title}</Text>
-      <Text style={[s.choiceCount, selected && s.inverse]}>{recordCount(count)}</Text>
+      <Text style={[s.choiceCount, selected && s.inverse]}>{recordCount(count, t, lang)}</Text>
     </PressMotion>
   );
 }
@@ -102,20 +106,21 @@ function Action({ title, onPress, disabled, secondary, testID }: ActionProps) {
 }
 
 function Summary({ visit }: { visit: Appointment }) {
+  const { t, visitTime } = useLocale();
   const s = useStyles();
   return (
     <View style={s.summary}>
       <View style={s.row}>
-        <Text style={s.time}>{visit.slotLabel}</Text>
+        <Text style={s.time}>{visitTime(visit.startsAt, visit.slotLabel)}</Text>
         <Status visit={visit} />
       </View>
       <View style={s.group}>
         <View style={s.row}>
-          <Text style={[s.name, s.shrink]}>{visit.patientName}</Text>
+          <Text style={[s.name, s.shrink]}>{t(visit.patientName)}</Text>
           <Text style={s.reference}>№ {visitReference(visit.id)}</Text>
         </View>
-        <Text style={s.body}>{visit.serviceName}</Text>
-        <Text style={s.caption}>{visit.clinicName} · {visit.doctorName}</Text>
+        <Text style={s.body}>{t(visit.serviceName)}</Text>
+        <Text style={s.caption}>{t(visit.clinicName)} · {t(visit.doctorName)}</Text>
       </View>
     </View>
   );
@@ -124,6 +129,7 @@ function Summary({ visit }: { visit: Appointment }) {
 type DoctorProps = { api: Api; onEditorState?: (state: 'idle' | 'dirty' | 'saving') => void };
 
 export default function Doctor({ api, onEditorState }: DoctorProps) {
+  const { t, dayLabel, lang } = useLocale();
   const s = useStyles();
   const { palette: p } = useTheme();
   const compact = useWindowDimensions().width < 360;
@@ -210,8 +216,8 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
       keyExtractor={v => String(v.id)} refreshing={loading} onRefresh={refresh}
       ListHeaderComponent={
         <View style={s.section}>
-          <StudioHeader role="doctor" title="Приёмы">
-            <Pressable testID="doctor-refresh" accessibilityRole="button" accessibilityLabel="Обновить приёмы"
+          <StudioHeader role="doctor" title={t("Приёмы")}>
+            <Pressable testID="doctor-refresh" accessibilityRole="button" accessibilityLabel={t("Обновить приёмы")}
               accessibilityState={{ disabled: loading, busy: loading }} disabled={loading} onPress={refresh}
               style={({ pressed }) => [s.refreshIcon, pressed && s.pressed]}>
               {loading ? <ActivityIndicator size="small" color={p.doctor} /> : (
@@ -219,7 +225,7 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
               )}
             </Pressable>
           </StudioHeader>
-          {failed ? <Text accessibilityRole="alert" style={s.error}>{failed} Обновите расписание.</Text> : null}
+          {failed ? <Text accessibilityRole="alert" style={s.error}>{t(failed)} {t("Обновите расписание.")}</Text> : null}
           {!!catalog.clinics.length && <>
             <View style={s.calendar}>
               {catalog.clinics.map(c => (
@@ -230,8 +236,8 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
                 >
                   <ClinicMark />
                   <View style={s.clinicText}>
-                    <Text style={s.subheading}>{c.name}</Text>
-                    <Text style={s.caption}>{c.address}</Text>
+                    <Text style={s.subheading}>{t(c.name)}</Text>
+                    <Text style={s.caption}>{t(c.address)}</Text>
                   </View>
                   {catalog.clinics.length > 1 && (
                     <View accessible={false} style={[s.radio, clinic === c.id && s.radioActive]} />
@@ -239,53 +245,53 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
                 </Pressable>
               ))}
               <View style={s.calendarHeader}>
-                <Text style={s.subheading}>Расписание</Text>
-                <Text style={s.caption}>Время клиники · UTC+5</Text>
+                <Text style={s.subheading}>{t("Расписание")}</Text>
+                <Text style={s.caption}>{t("Время клиники · UTC+5")}</Text>
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}
                 style={s.rail} contentContainerStyle={s.days}>
-                <DateChoice title="Все даты" count={roster.length} selected={!date} onPress={() => setDay('')} />
+                <DateChoice title={t("Все даты")} count={roster.length} selected={!date} onPress={() => setDay('')} />
                 {Array.from(dates, ([iso, name]) => (
-                  <DateChoice key={iso} title={weekdays[new Date(iso + 'T12:00:00Z').getUTCDay()] + ', ' + name}
+                  <DateChoice key={iso} day={iso} title={dayLabel(iso, weekdays[new Date(iso + 'T12:00:00Z').getUTCDay()] + ', ' + name, true)}
                     count={counts.get(iso) ?? 0} selected={date === iso} onPress={() => setDay(iso)} />
                 ))}
               </ScrollView>
               {!!date && (onDay.length ? <View style={s.slotGrid}>
                 {onDay.map(slot => (
                   <Text key={slot.id} style={[s.slot, slot.available && s.openSlot]}>
-                    {slot.startsAt.slice(11, 16)}{slot.available ? ' свободно' : ' занято'}
+                    {slot.startsAt.slice(11, 16)}{slot.available ? t(" свободно") : t(" занято")}
                   </Text>
                 ))}
-              </View> : <Text style={s.caption}>Расписание на эту дату недоступно.</Text>)}
+              </View> : <Text style={s.caption}>{t("Расписание на эту дату недоступно.")}</Text>)}
             </View>
             <View style={s.row}>
-              <Text style={s.subheading} accessibilityRole="header">Журнал приёмов</Text>
-              <Text style={s.caption}>{recordCount(listed.length)}</Text>
+              <Text style={s.subheading} accessibilityRole="header">{t("Журнал приёмов")}</Text>
+              <Text style={s.caption}>{recordCount(listed.length, t, lang)}</Text>
             </View>
           </>}
         </View>
       }
       ListEmptyComponent={
-        loading ? <ActivityIndicator accessibilityLabel="Загружаем приёмы" color={p.doctor} size="large" /> : failed ? undefined : (
+        loading ? <ActivityIndicator accessibilityLabel={t("Загружаем приёмы")} color={p.doctor} size="large" /> : failed ? undefined : (
           <View style={s.card}>
-            <Text style={s.name}>{date ? 'На эту дату записей нет' : 'Записей пока нет'}</Text>
-            <Text style={s.body}>{date ? 'Выберите другую дату или откройте все записи.' : clinic
-              ? 'В режиме пациента запишитесь в выбранную клинику, затем вернитесь и обновите расписание врача.'
-              : 'Врач не имеет доступа к клиникам.'}</Text>
-            {!!date && <Action title="Все даты" secondary onPress={() => setDay('')} />}
+            <Text style={s.name}>{date ? t("На эту дату записей нет") : t("Записей пока нет")}</Text>
+            <Text style={s.body}>{date ? t("Выберите другую дату или откройте все записи.") : clinic
+              ? t("В режиме пациента запишитесь в выбранную клинику, затем вернитесь и обновите расписание врача.")
+              : t("Врач не имеет доступа к клиникам.")}</Text>
+            {!!date && <Action title={t("Все даты")} secondary onPress={() => setDay('')} />}
           </View>
         )
       }
       renderItem={({ item }) => (
         <Pressable
           testID={'doctor-visit-' + item.id}
-          accessibilityRole="button" accessibilityHint="Открыть протокол приёма"
+          accessibilityRole="button" accessibilityHint={t("Открыть протокол приёма")}
           disabled={loading || !!failed} onPress={() => setSelected(item.id)}
           style={({ pressed }) => [s.card, pressed && s.pressed, (failed || loading) && s.faded]}
         >
           <Summary visit={item} />
           <View style={s.protocolLink}>
-            <Text style={[s.link, s.shrink]}>{item.status === 'published' ? 'Посмотреть протокол' : 'Открыть протокол'}</Text>
+            <Text style={[s.link, s.shrink]}>{item.status === 'published' ? t("Посмотреть протокол") : t("Открыть протокол")}</Text>
             <View accessible={false} style={s.chevron} />
           </View>
         </Pressable>
@@ -297,6 +303,7 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
 type EditorProps = DoctorProps & { visit: Appointment; history: Appointment[]; back: () => void; recheck: () => void; onSaved: (v: Appointment) => void };
 
 function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: EditorProps) {
+  const { t, visitTime, noteText } = useLocale();
   const s = useStyles();
   const { palette: p } = useTheme();
   const compact = useWindowDimensions().width < 360;
@@ -372,8 +379,8 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
       <ScrollView contentContainerStyle={[s.page, compact && s.compact]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={s.section}>
           <View style={s.row}>
-            <Action title="‹ Приёмы" onPress={leave} secondary disabled={saving} testID="doctor-back" />
-            <Text accessibilityRole="header" style={[s.title, s.shrink]}>Протокол</Text>
+            <Action title={t("‹ Приёмы")} onPress={leave} secondary disabled={saving} testID="doctor-back" />
+            <Text accessibilityRole="header" style={[s.title, s.shrink]}>{t("Протокол")}</Text>
           </View>
         </View>
         <View style={s.card}>
@@ -381,74 +388,74 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
           <Pressable testID="doctor-history" accessibilityRole="button"
             aria-expanded={showHistory} style={s.history}
             onPress={() => setShowHistory(v => !v)}>
-            <Text style={[s.link, s.shrink]}>{showHistory ? 'Скрыть историю' : 'История обращений'} · {history.length}</Text>
+            <Text style={[s.link, s.shrink]}>{showHistory ? t("Скрыть историю") : t("История обращений")} · {history.length}</Text>
             <View accessible={false} style={[s.chevron, showHistory ? s.up : s.down]} />
           </Pressable>
           {showHistory && (history.length ? history.map(item => (
             <View key={item.id} style={[s.group, s.preview]}>
-              <Text style={s.time}>{item.slotLabel} · {item.serviceName}</Text>
-              <Text style={s.body}>{item.note}</Text>
+              <Text style={s.time}>{visitTime(item.startsAt, item.slotLabel)} · {t(item.serviceName)}</Text>
+              <Text style={s.body}>{item.note ? noteText(item.note) : ""}</Text>
             </View>
-          )) : <Text style={s.caption}>Нет предыдущих опубликованных протоколов в этой клинике.</Text>)}
+          )) : <Text style={s.caption}>{t("Нет предыдущих опубликованных протоколов в этой клинике.")}</Text>)}
         </View>
         <View style={s.card}>
-          <Text style={s.name}>Организационный протокол</Text>
-          <Text style={s.noticeText}>Учебный шаблон · Без отправки в MyDoc</Text>
+          <Text style={s.name}>{t("Организационный протокол")}</Text>
+          <Text style={s.noticeText}>{t("Учебный шаблон · Без отправки в MyDoc")}</Text>
           {published ? (
             <>
               <View style={s.group}>
-                <Text style={s.subheading}>Итог визита</Text>
-                <Text selectable style={s.body}>{protocol.summary || 'Текст недоступен'}</Text>
+                <Text style={s.subheading}>{t("Итог визита")}</Text>
+                <Text selectable style={s.body}>{protocol.summary || t("Текст недоступен")}</Text>
               </View>
               {!!protocol.next && <View style={s.group}>
-                <Text style={s.subheading}>Следующий шаг</Text>
+                <Text style={s.subheading}>{t("Следующий шаг")}</Text>
                 <Text selectable style={s.body}>{protocol.next}</Text>
               </View>}
-              <Text style={s.success} accessibilityLiveRegion="polite">Опубликовано для демопациента. Редактирование закрыто.</Text>
+              <Text style={s.success} accessibilityLiveRegion="polite">{t("Опубликовано для демопациента. Редактирование закрыто.")}</Text>
             </>
           ) : (
             <>
-              <Text style={s.caption}>Не вводите личные или медицинские данные.</Text>
+              <Text style={s.caption}>{t("Не вводите личные или медицинские данные.")}</Text>
               <View style={s.group}>
-                <Text style={s.subheading}>Итог визита</Text>
+                <Text style={s.subheading}>{t("Итог визита")}</Text>
                 <TextInput
-                  testID="doctor-note" accessibilityLabel="Итог визита"
+                  testID="doctor-note" accessibilityLabel={t("Итог визита")}
                   multiline maxLength={limit} textAlignVertical="top" editable={!saving && !needsCheck}
                   value={protocol.summary} onChangeText={summary => { setProtocol(p => ({ ...p, summary })); setError(''); }}
-                  placeholder="Что уточнили по записи?" placeholderTextColor={p.muted} selectionColor={p.doctor}
+                  placeholder={t("Что уточнили по записи?")} placeholderTextColor={p.muted} selectionColor={p.doctor}
                   onFocus={() => setFocus('summary')} onBlur={() => setFocus(null)}
                   style={[s.field, focus === 'summary' && s.focused]}
                 />
               </View>
               <View style={s.group}>
-                <Text style={s.subheading}>Следующий шаг <Text style={s.caption}>· необязательно</Text></Text>
+                <Text style={s.subheading}>{t("Следующий шаг")}<Text style={s.caption}>{t("· необязательно")}</Text></Text>
                 <TextInput
-                  testID="doctor-next-step" accessibilityLabel="Следующий шаг, необязательно"
+                  testID="doctor-next-step" accessibilityLabel={t("Следующий шаг, необязательно")}
                   maxLength={limit} editable={!saving && !needsCheck} returnKeyType="done"
                   value={protocol.next} onChangeText={next => {
                     setProtocol(p => ({ ...p, next: next.replace(/[\r\n]+/g, ' ') })); setError('');
                   }}
-                  placeholder="Что сделать пациенту?" placeholderTextColor={p.muted} selectionColor={p.doctor}
+                  placeholder={t("Что сделать пациенту?")} placeholderTextColor={p.muted} selectionColor={p.doctor}
                   onFocus={() => setFocus('next')} onBlur={() => setFocus(null)}
                   style={[s.field, s.single, focus === 'next' && s.focused]}
                 />
               </View>
               <View style={s.row}>
                 {!note ? (
-                  <Action title="Вставить пример" secondary disabled={saving || needsCheck} onPress={() => setProtocol(example)} testID="doctor-example" />
-                ) : <Text style={[s.caption, s.shrink, s.stateLabel, needsCheck || dirty ? s.unsaved : s.saved]}>{needsCheck ? 'Статус не проверен' : dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</Text>}
+                  <Action title={t("Вставить пример")} secondary disabled={saving || needsCheck} onPress={() => setProtocol({ summary: t(example.summary), next: t(example.next) })} testID="doctor-example" />
+                ) : <Text style={[s.caption, s.shrink, s.stateLabel, needsCheck || dirty ? s.unsaved : s.saved]}>{needsCheck ? t("Статус не проверен") : dirty ? t("Есть несохранённые изменения") : t("Черновик сохранён")}</Text>}
                 <Text style={s.counter}>{note.length}/{limit}</Text>
               </View>
-              {error || invalid ? <Text style={s.error} accessibilityRole="alert">{error || invalid}</Text> : null}
+              {error || invalid ? <Text style={s.error} accessibilityRole="alert">{t(error || invalid)}</Text> : null}
               {needsCheck ? <>
-                <Text style={s.caption}>Не повторяйте действие, пока не проверите протокол. При обновлении откроется список приёмов; местные правки не сохранятся.</Text>
-                <Action title="Обновить список приёмов" secondary onPress={recheck} testID="doctor-recheck" />
-              </> : <Text style={s.caption}>{ready ? 'Пока пациент не видит черновик.' : 'Сначала сохраните черновик. Пациент его не увидит.'}</Text>}
+                <Text style={s.caption}>{t("Не повторяйте действие, пока не проверите протокол. При обновлении откроется список приёмов; местные правки не сохранятся.")}</Text>
+                <Action title={t("Обновить список приёмов")} secondary onPress={recheck} testID="doctor-recheck" />
+              </> : <Text style={s.caption}>{ready ? t("Пока пациент не видит черновик.") : t("Сначала сохраните черновик. Пациент его не увидит.")}</Text>}
               <Action
-                title={saving && !ready ? 'Сохраняем…' : 'Сохранить черновик'} testID="doctor-draft"
+                title={saving && !ready ? t("Сохраняем…") : t("Сохранить черновик")} testID="doctor-draft"
                 secondary={ready} disabled={saving || needsCheck || !dirty || !note || !!invalid} onPress={() => void save(false)}
               />
-              <Action title={saving && ready ? 'Публикуем…' : 'Опубликовать'} testID="doctor-publish" disabled={!ready || saving || needsCheck}
+              <Action title={saving && ready ? t("Публикуем…") : t("Опубликовать")} testID="doctor-publish" disabled={!ready || saving || needsCheck}
                 onPress={() => { Keyboard.dismiss(); setDialog('publish'); }} />
             </>
           )}
@@ -459,19 +466,19 @@ function Editor({ api, visit, history, back, recheck, onSaved, onEditorState }: 
           <View style={s.dialog} accessibilityViewIsModal>
             <ScrollView style={s.modalBody} contentContainerStyle={s.modalContent}>
               <Text style={s.name} accessibilityRole="header">
-                {dialog === 'publish' ? 'Опубликовать протокол?' : 'Выйти без сохранения?'}
+                {dialog === 'publish' ? t("Опубликовать протокол?") : t("Выйти без сохранения?")}
               </Text>
               {dialog === 'publish' ? (
                 <>
-                  <Text style={s.body}>{visit.patientName} · {visit.slotLabel} · № {visitReference(visit.id)}</Text>
-                  <View style={s.preview}><Text style={s.body}>{note}</Text></View>
-                  <Text style={s.caption}>Демопациент увидит заметку. Изменить её после публикации нельзя. В MyDoc данные не попадут.</Text>
+                  <Text style={s.body}>{t(visit.patientName)} · {visitTime(visit.startsAt, visit.slotLabel)} · № {visitReference(visit.id)}</Text>
+                  <View style={s.preview}><Text style={s.body}>{noteText(note)}</Text></View>
+                  <Text style={s.caption}>{t("Демопациент увидит заметку. Изменить её после публикации нельзя. В MyDoc данные не попадут.")}</Text>
                 </>
-              ) : <Text style={s.body}>Несохранённый текст будет потерян.</Text>}
+              ) : <Text style={s.body}>{t("Несохранённый текст будет потерян.")}</Text>}
             </ScrollView>
-            <Action title={dialog === 'publish' ? 'Да, опубликовать' : 'Выйти без сохранения'}
+            <Action title={dialog === 'publish' ? t("Да, опубликовать") : t("Выйти без сохранения")}
               testID="doctor-confirm" onPress={() => dialog === 'publish' ? void save(true) : exit()} />
-            <Action title="Отмена" secondary onPress={() => setDialog(null)} testID="doctor-cancel" />
+            <Action title={t("Отмена")} secondary onPress={() => setDialog(null)} testID="doctor-cancel" />
           </View>
         </View>
       </Modal>
