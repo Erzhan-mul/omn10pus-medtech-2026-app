@@ -201,7 +201,7 @@ function AppScreen() {
             showsVerticalScrollIndicator={false}
           >
             <View style={s.content}>
-              <View style={s.hero}>
+              <View style={[s.hero, width < 360 && s.heroNarrow]}>
                 <StudioBackdrop />
                 <View style={s.brandRow}>
                   <View style={s.wordmark}>
@@ -211,8 +211,9 @@ function AppScreen() {
                   <Text style={s.label}>OMN10PUS</Text>
                 </View>
                 <View style={s.heroStack}>
-                  <Text accessibilityRole="header" style={s.heading}>{'Запись\nи приёмы'}</Text>
-                  <Text style={s.lead}>Расписание и заметки врача в одном месте</Text>
+                  <Text style={s.heroKicker}>ЛИЧНЫЙ КАБИНЕТ</Text>
+                  <Text accessibilityRole="header" style={[s.heading, width < 360 && s.headingNarrow]}>{'Приёмы\nпод рукой'}</Text>
+                  <Text style={s.lead}>Запись, расписание и заметки врача в одном месте.</Text>
                 </View>
                 <DemoBadge embedded />
               </View>
@@ -313,11 +314,12 @@ export default function App() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.canvas },
   flex: { flex: 1, minWidth: 0 },
-  scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 28 },
+  scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 17, paddingBottom: 32 },
   narrow: { paddingHorizontal: 14 },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center' },
-  hero: { backgroundColor: '#DCE8FA', overflow: 'hidden', borderWidth: 1, borderColor: '#D6E0F2',
-    borderRadius: 27, paddingHorizontal: 17, paddingVertical: 16, minHeight: 246, marginBottom: 18 },
+  hero: { backgroundColor: '#DEEBFB', overflow: 'hidden', borderWidth: 1, borderColor: '#D2DDF1',
+    borderRadius: 34, paddingHorizontal: 19, paddingVertical: 19, minHeight: 300, marginBottom: 23 },
+  heroNarrow: { minHeight: 279, paddingHorizontal: 16 },
   brandRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   mark: { width: 36, height: 36, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.83)',
@@ -331,19 +333,21 @@ const s = StyleSheet.create({
   brandAccent: { color: palette.patient },
   label: { color: palette.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.3,
     backgroundColor: 'rgba(255,255,255,0.83)', borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
-  heroStack: { marginTop: 21, maxWidth: 176 },
-  heading: { color: palette.heading, fontWeight: '700', fontSize: 32, lineHeight: 35, letterSpacing: -1.1 },
-  lead: { marginTop: 6, color: '#293C57', fontSize: 14, fontWeight: '500', lineHeight: 20, maxWidth: 151 },
+  heroStack: { marginTop: 26, maxWidth: '65%' },
+  heroKicker: { color: '#513A65', fontSize: 10, lineHeight: 15, fontWeight: '700', letterSpacing: 1.3, marginBottom: 8 },
+  heading: { color: palette.heading, fontWeight: '700', fontSize: 37, lineHeight: 39, letterSpacing: -1.65 },
+  headingNarrow: { fontSize: 31, lineHeight: 34, letterSpacing: -1.15 },
+  lead: { marginTop: 6, color: '#293C57', fontSize: 14, fontWeight: '500', lineHeight: 21, maxWidth: 158 },
   banner: { backgroundColor: palette.warningTint, paddingVertical: 5, paddingHorizontal: 14,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: palette.warning },
   bannerText: { flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 17, color: palette.warning },
   heroBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, marginTop: 13, borderRadius: 20, backgroundColor: '#FFF3DF' },
   roleHeading: { marginBottom: 11, paddingHorizontal: 2 },
-  roleTitle: { color: palette.heading, fontWeight: '700', fontSize: 20, lineHeight: 26 },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 88,
+  roleTitle: { color: palette.heading, fontWeight: '700', fontSize: 23, lineHeight: 29, letterSpacing: -0.55 },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 78,
     paddingVertical: 13, paddingHorizontal: 14, marginBottom: 10, backgroundColor: palette.surface,
-    borderColor: palette.line, borderWidth: 1, borderRadius: shape.card },
+    borderColor: palette.line, borderWidth: 1, borderRadius: shape.card, boxShadow: '0px 3px 12px rgba(29,39,75,0.05)' },
   doctorPressed: { backgroundColor: palette.doctorTint, borderColor: palette.doctor },
   patientPressed: { backgroundColor: palette.patientTint, borderColor: palette.patient },
   cardTitle: { color: palette.heading, fontSize: 19, fontWeight: '700', letterSpacing: -0.35 },

@@ -66,7 +66,7 @@ export function PatientNav({ active, onSelect, disabled = false }: Props) {
       return;
     }
     const animation = Animated.timing(indicator, {
-      toValue: index, duration: 235, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web',
+      toValue: index, duration: 245, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web',
     });
     animation.start();
     return () => animation.stop();
@@ -105,12 +105,12 @@ export function PatientNav({ active, onSelect, disabled = false }: Props) {
 }
 
 const s = StyleSheet.create({
-  outer: { paddingTop: 5, paddingBottom: 5, paddingHorizontal: 10, borderTopWidth: 1,
-    borderTopColor: palette.line, backgroundColor: palette.surface },
-  bar: { width: '100%', maxWidth: 560, alignSelf: 'center', flexDirection: 'row', position: 'relative' },
+  outer: { paddingTop: 3, paddingBottom: 7, paddingHorizontal: 12, backgroundColor: palette.canvas },
+  bar: { width: '100%', maxWidth: 560, alignSelf: 'center', flexDirection: 'row', position: 'relative', borderRadius: 27,
+    borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, boxShadow: '0px 3px 15px rgba(27,28,64,0.09)' },
   tab: { flex: 1, minHeight: 56, minWidth: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 2, paddingVertical: 4 },
-  pill: { position: 'absolute', top: 1, bottom: 1, left: 0,
-    borderRadius: 24, backgroundColor: palette.patientTint },
+  pill: { position: 'absolute', top: 3, bottom: 3, left: 0,
+    borderRadius: 22, backgroundColor: palette.patientTint },
   label: { color: palette.muted, fontWeight: '500', fontSize: 11, lineHeight: 15, textAlign: 'center', marginTop: 2 },
   labelActive: { color: palette.patient, fontWeight: '700' },
   pressed: { opacity: 0.64 },

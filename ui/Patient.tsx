@@ -4,7 +4,7 @@ import {
   StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import { Text } from './typography';
-import { StudioHeader } from './StudioBackdrop';
+import { StudioBackdrop, StudioHeader } from './StudioBackdrop';
 import { PatientNav } from './PatientNav';
 import { palette as p, shape } from './theme';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
@@ -368,26 +368,29 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
         {data && !site && <Text style={s.body}>Доступных клиник пока нет.</Text>}
         {screen === 'home' && site && (
           <View style={s.home} testID="patient-home">
-            <View style={s.reviewCard}>
-              <View style={s.reviewHeader}>
-                <CalendarMark />
-                <Text style={s.reviewDate}>Ближайший приём</Text>
-              </View>
-              <View style={s.reviewDetails}>
+            <View style={s.ticket}>
+              <View style={s.ticketTop}>
+                <View style={s.ticketArtwork}><StudioBackdrop compact /></View>
+                <Text style={s.ticketLabel}>БЛИЖАЙШИЙ ПРИЁМ</Text>
                 {upcoming[0] ? (
-                  <View style={s.detail}>
-                    <Text style={s.date}>{upcoming[0].slotLabel}</Text>
-                    <Text style={s.strong}>{upcoming[0].serviceName}</Text>
-                    <Text style={s.body}>{upcoming[0].doctorName}</Text>
+                  <View style={s.ticketCopy}>
+                    <Text style={s.ticketTitle}>{upcoming[0].slotLabel}</Text>
+                    <Text style={s.ticketBody}>{upcoming[0].serviceName}</Text>
+                    <Text style={s.ticketMuted}>{upcoming[0].doctorName}</Text>
                   </View>
                 ) : (
-                  <Text style={s.body}>
-                    {checking.length ? 'Ждём подтверждения записи. Обновите список приёмов.'
-                      : 'В этом филиале пока нет предстоящих приёмов.'}
-                  </Text>
+                  <View style={s.ticketCopy}>
+                    <Text style={s.ticketTitle}>Приёмов пока нет</Text>
+                    <Text style={s.ticketMuted}>
+                      {checking.length ? 'Ждём подтверждения записи. Обновите список приёмов.'
+                        : 'Можно выбрать удобное время в этом филиале.'}
+                    </Text>
+                  </View>
                 )}
-                <View style={s.divider} />
-                <View style={s.detail}>
+              </View>
+              <View style={s.ticketFoot}>
+                <View style={s.branchStatus} accessible={false} />
+                <View style={s.grow}>
                   <Text style={s.strong}>{site.name}</Text>
                   <Text style={s.caption}>{site.address}</Text>
                 </View>
@@ -669,20 +672,31 @@ const s = StyleSheet.create({
   refreshArrow: { position: 'absolute', right: -2, top: -3, width: 7, height: 7,
     borderRightWidth: 2, borderBottomWidth: 2, borderColor: p.patient },
   link: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: p.patient },
-  home: { gap: 14 },
+  home: { gap: 12 },
+  ticket: { overflow: 'hidden', borderRadius: 28, borderColor: '#DCE1EF', borderWidth: 1, backgroundColor: p.surface },
+  ticketTop: { position: 'relative', overflow: 'hidden', minHeight: 148, padding: 18, gap: 8, backgroundColor: '#151F3C' },
+  ticketArtwork: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '42%', opacity: 0.43 },
+  ticketLabel: { color: '#F6C3E0', fontSize: 10, lineHeight: 16, fontWeight: '700', letterSpacing: 1.1 },
+  ticketCopy: { width: '88%', gap: 5 },
+  ticketTitle: { color: '#FFFFFF', fontSize: 25, lineHeight: 30, fontWeight: '700', letterSpacing: -0.65 },
+  ticketBody: { color: '#FFFFFF', fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  ticketMuted: { color: '#D7E0F7', fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  ticketFoot: { paddingHorizontal: 17, paddingVertical: 13, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  branchStatus: { width: 9, height: 9, borderRadius: 5, backgroundColor: p.patient },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
   avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: p.patientTint,
     alignItems: 'center', justifyContent: 'center' },
   initial: { color: p.patient, fontWeight: '700', fontSize: 21, lineHeight: 26 },
   shortcut: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, padding: 16,
-    backgroundColor: p.surface, borderWidth: 1, borderColor: p.line, borderRadius: shape.button },
+    backgroundColor: p.surface, borderWidth: 1, borderColor: p.line, borderRadius: shape.button,
+    boxShadow: '0px 2px 10px rgba(25,32,62,0.045)' },
   white: { color: p.surface },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heading: { fontSize: 20, lineHeight: 26, color: p.heading, fontWeight: '700', letterSpacing: -0.35, flexShrink: 1 },
   number: { minWidth: 24, minHeight: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
     paddingHorizontal: 5, backgroundColor: p.patientTint },
   numberText: { fontSize: 13, lineHeight: 19, fontWeight: '700', color: p.patient, fontVariant: ['tabular-nums'] },
-  clinic: { flexGrow: 1, flexBasis: 132, minHeight: 76, gap: 5, padding: 12,
+  clinic: { flexGrow: 1, flexBasis: 132, minHeight: 79, gap: 5, padding: 13,
     backgroundColor: p.surface, borderRadius: shape.button, borderColor: p.line, borderWidth: 1.5 },
   branchLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   radio: { width: 17, height: 17, borderRadius: 9, borderWidth: 1.5, borderColor: p.muted,
@@ -693,7 +707,7 @@ const s = StyleSheet.create({
     gap: 8, minHeight: 54, paddingVertical: 9, paddingHorizontal: 10,
     backgroundColor: p.surface, borderRadius: shape.button, borderColor: p.line, borderWidth: 1.5 },
   optionText: { flex: 1, minWidth: 0, color: p.heading, fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  chosen: { borderColor: p.patient, backgroundColor: p.patientTint },
+  chosen: { borderColor: p.patient, backgroundColor: p.patientTint, boxShadow: '0px 2px 8px rgba(125,10,65,0.11)' },
   activeText: { color: p.success },
   selectedText: { color: p.patient, fontWeight: '700' },
   card: { borderColor: p.line, borderWidth: 1, backgroundColor: p.surface, padding: 16,
@@ -722,7 +736,7 @@ const s = StyleSheet.create({
 
   reviewCard: { borderRadius: shape.card, backgroundColor: p.surface, borderWidth: 1,
     borderColor: p.line, overflow: 'hidden' },
-  reviewHeader: { flexDirection: 'row', alignItems: 'center', padding: 18, backgroundColor: p.patientTint, gap: 12 },
+  reviewHeader: { flexDirection: 'row', alignItems: 'center', padding: 18, backgroundColor: '#FCE8F3', gap: 12 },
   reviewDate: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: p.heading, flexShrink: 1, letterSpacing: -0.3,
     fontVariant: ['tabular-nums'] },
   reviewDetails: { padding: 18, gap: 14 },
@@ -731,7 +745,7 @@ const s = StyleSheet.create({
     borderRadius: shape.button, overflow: 'hidden' },
   advice: { color: p.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 4 },
   cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    minHeight: 50, backgroundColor: p.patient, borderRadius: shape.button, padding: 13, marginTop: 4 },
+    minHeight: 50, backgroundColor: p.patient, borderRadius: shape.button, padding: 13, marginTop: 3, boxShadow: '0px 4px 12px rgba(145,0,77,0.19)' },
   ctaText: { color: p.surface, textAlign: 'center', fontSize: 16, lineHeight: 21, fontWeight: '600', flexShrink: 1 },
   back: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   message: { padding: 14, borderRadius: shape.button, backgroundColor: p.successTint,

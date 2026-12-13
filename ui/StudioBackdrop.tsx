@@ -36,18 +36,18 @@ export function StudioHeader({ title, role, children }: {
 }
 
 const s = StyleSheet.create({
-  underlay: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: '#DCE8FA' },
+  underlay: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: '#DEEBFB' },
   image: { width: '100%', height: '100%' },
-  compactUnderlay: { backgroundColor: 'transparent', opacity: 0.62,
-    left: '35%', right: 0 },
+  compactUnderlay: { backgroundColor: 'transparent', opacity: 0.72,
+    left: '38%', right: 0 },
   compactImage: { width: '100%', height: '100%', opacity: 0.84 },
-  panel: { position: 'relative', overflow: 'hidden', minHeight: 78, paddingHorizontal: 13,
-    paddingVertical: 9, backgroundColor: '#EDF2FC', borderRadius: 22,
-    borderWidth: 1, borderColor: '#E0E7F5', flexDirection: 'row',
+  panel: { position: 'relative', overflow: 'hidden', minHeight: 99, paddingHorizontal: 17,
+    paddingVertical: 14, backgroundColor: '#F0EEFB', borderRadius: 27,
+    borderWidth: 1, borderColor: '#E6DFF2', flexDirection: 'row',
     alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  clinician: { backgroundColor: '#EBF3FC', borderColor: '#DCE8F9' },
+  clinician: { backgroundColor: '#EAF2FD', borderColor: '#D9E5F6' },
   copy: { flex: 1, minWidth: 0 },
-  label: { color: palette.patient, fontSize: 10, fontWeight: '700', letterSpacing: 0.75, marginBottom: 3 },
+  label: { color: palette.patient, fontSize: 10, fontWeight: '700', letterSpacing: 1.05, marginBottom: 4 },
   clinicianText: { color: palette.doctor },
-  title: { color: palette.heading, fontSize: 24, lineHeight: 29, letterSpacing: -0.75, fontWeight: '700' },
+  title: { color: palette.heading, fontSize: 28, lineHeight: 34, letterSpacing: -0.95, fontWeight: '700' },
 });

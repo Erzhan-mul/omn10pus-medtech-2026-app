@@ -469,6 +469,7 @@ const s = StyleSheet.create({
   calendar: {
     backgroundColor: p.surface, borderRadius: shape.card, borderWidth: 1, borderColor: p.line,
     paddingHorizontal: 16, paddingBottom: 16, paddingTop: 12, gap: 12, overflow: 'hidden',
+    boxShadow: '0px 3px 13px rgba(22,50,94,0.055)',
   },
   clinic: { flexDirection: 'row', minHeight: 48, alignItems: 'center', gap: 12 },
   clinicMark: {
@@ -493,7 +494,7 @@ const s = StyleSheet.create({
     paddingVertical: 9, paddingHorizontal: 12, borderRadius: shape.button, borderWidth: 1,
     backgroundColor: p.surface, borderColor: p.line,
   },
-  chosen: { backgroundColor: p.doctor, borderColor: p.doctor },
+  chosen: { backgroundColor: p.doctor, borderColor: p.doctor, boxShadow: '0px 2px 7px rgba(23,85,181,0.18)' },
   choiceText: { color: p.heading, fontSize: 15, lineHeight: 21, fontWeight: '600' },
   choiceCount: { color: p.muted, fontSize: 13, lineHeight: 19, fontWeight: '500' },
   inverse: { color: p.surface },
@@ -506,7 +507,7 @@ const s = StyleSheet.create({
   openSlot: { backgroundColor: p.successTint, color: p.success },
   card: {
     gap: 14, backgroundColor: p.surface, borderRadius: shape.card, borderColor: p.line,
-    borderWidth: 1, padding: 16, marginBottom: 12,
+    borderWidth: 1, padding: 17, marginBottom: 12, boxShadow: '0px 2px 12px rgba(22,50,94,0.05)',
   },
   group: { gap: 6 },
   summary: { gap: 12 },
