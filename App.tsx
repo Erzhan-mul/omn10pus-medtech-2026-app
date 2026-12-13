@@ -39,11 +39,11 @@ function demoOrigin(input: string): string | null {
   }
 }
 
-function DemoBadge({ embedded = false }: { embedded?: boolean }) {
+function DemoBadge({ embedded = false, shared = false }: { embedded?: boolean; shared?: boolean }) {
   return (
     <View style={[s.banner, embedded && s.heroBadge]}>
       <View style={s.dot} />
-      <Text style={s.bannerText}>Демо · вымышленные данные</Text>
+      <Text style={s.bannerText}>{shared ? 'Учебный демостенд · синхронизация' : 'Учебные данные на устройстве'}</Text>
     </View>
   );
 }
@@ -169,7 +169,7 @@ function AppScreen() {
           <MyDocPilot onClose={() => setPilot(false)} />
         ) : session ? (
           <View style={s.flex}>
-            <DemoBadge />
+            <DemoBadge shared={!!baseUrl} />
             <View style={[s.toolbar, width < 360 && s.narrow]}>
               <View style={[s.flex, s.sessionTitle]}>
                 <View accessible={false} style={[s.sessionStripe, session.role === 'patient' && s.patientStripe]} />
@@ -214,10 +214,10 @@ function AppScreen() {
                   <Text accessibilityRole="header" style={s.heading}>{'Запись\nи приёмы'}</Text>
                   <Text style={s.lead}>Расписание и заметки врача в одном месте</Text>
                 </View>
-                <DemoBadge embedded />
+                <DemoBadge embedded shared={!!baseUrl} />
               </View>
               <View style={s.roleHeading}>
-                <Text accessibilityRole="header" style={s.roleTitle}>Выберите роль</Text>
+                <Text accessibilityRole="header" style={s.roleTitle}>Выберите роль (1 тап, без логина)</Text>
                 <Text style={s.description}>Для показа выберите «Север»: врач увидит вашу запись.</Text>
               </View>
 
@@ -246,6 +246,19 @@ function AppScreen() {
                   </Pressable>
                 );
               })}
+              {pilotEnabled && (
+                <Pressable testID="open-mydoc-pilot" accessibilityRole="button"
+                  accessibilityLabel="Живой каталог MyDoc API"
+                  onPress={() => { reset(); setPilot(true); }}
+                  style={({ pressed }) => [s.pilotEntry, pressed && s.pressed]}>
+                  <View style={s.pilotDot} accessible={false} />
+                  <View style={s.flex}>
+                    <Text style={s.pilotTitle}>Живой каталог MyDoc API</Text>
+                    <Text style={s.pilotSub}>2 филиала, онлайн-услуги в ₸, обезличенные врачи и окна UTC+5</Text>
+                  </View>
+                  <Text style={s.pilotGo}>Открыть ›</Text>
+                </Pressable>
+              )}
               {!!error && !expanded && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
               <View style={[s.settings, expanded && s.settingsOpen]}>
                 <Pressable
@@ -291,13 +304,6 @@ function AppScreen() {
               {!expanded && <Text style={s.foot}>{baseUrl
                 ? 'Для работы с общими данными нужна сеть.'
                 : 'Записи сохраняются при смене роли до перезапуска приложения.'}</Text>}
-              {pilotEnabled && !expanded && (
-                <Pressable testID="open-mydoc-pilot" accessibilityRole="button"
-                  onPress={() => { reset(); setPilot(true); }}
-                  style={({ pressed }) => [s.pilotEntry, pressed && s.pressed]}>
-                  <Text style={s.link}>Закрытый пилот MyDoc</Text>
-                </Pressable>
-              )}
             </View>
           </ScrollView>
         )}
@@ -311,9 +317,14 @@ export default function App() {
 }
 
 const s = StyleSheet.create({
-  pilotEntry: { minHeight: 48, alignItems: 'center', justifyContent: 'center',
-    marginTop: 10, backgroundColor: palette.surface, borderRadius: shape.button,
-    borderColor: palette.line, borderWidth: 1, paddingHorizontal: 12 },
+  pilotEntry: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 74,
+    marginBottom: 10, paddingVertical: 12, paddingHorizontal: 14,
+    backgroundColor: palette.successTint, borderRadius: shape.card,
+    borderColor: '#A7E3CE', borderWidth: 1 },
+  pilotDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: palette.success },
+  pilotTitle: { color: '#063B2C', fontSize: 17, fontWeight: '700', letterSpacing: -0.25 },
+  pilotSub: { color: '#1B5E49', fontSize: 13, lineHeight: 18, marginTop: 2 },
+  pilotGo: { color: palette.success, fontSize: 14, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: palette.canvas },
   flex: { flex: 1, minWidth: 0 },
   scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 28 },
