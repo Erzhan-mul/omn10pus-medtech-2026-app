@@ -1,13 +1,13 @@
 import { useLocale } from './locale';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, BackHandler, Pressable, RefreshControl, ScrollView,
+  ActivityIndicator, Animated, AppState, BackHandler, Easing, Platform, Pressable, RefreshControl, ScrollView,
   StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import { Text } from './typography';
 import { PressMotion } from './PressMotion';
 import { StudioHeader } from './StudioBackdrop';
-import { PatientNav } from './PatientNav';
+import { PatientNav, type PatientTab } from './PatientNav';
 import { useTheme, type Palette, shape } from './theme';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
 import {
@@ -155,7 +155,7 @@ type PatientProps = {
 export default function Patient({ api, name = 'Пациент', onBookingState }: PatientProps) {
   const { t, visitTime, dayLabel, errorText } = useLocale();
   const s = useStyles();
-  const { palette: p } = useTheme();
+  const { palette: p, reduceMotion } = useTheme();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const request = useRef(0);
   const lock = useRef(false);
@@ -187,6 +187,75 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
     setSlot('');
     top();
   };
+
+  // Keep navigation and booking state separate from the visual transition.
+  const tabOpacity = useRef(new Animated.Value(1)).current;
+  const motion = useRef<Animated.CompositeAnimation | null>(null);
+  const phase = useRef<'idle' | 'out' | 'layout' | 'in'>('idle');
+  const pendingTab = useRef<PatientTab | null>(null);
+  const shown = useRef(screen);
+  const openTab = useRef(open);
+  const [leavingTab, setLeavingTab] = useState(false);
+  useLayoutEffect(() => { shown.current = screen; openTab.current = open; });
+
+  function animateTab(toValue: number, duration: number, done: () => void) {
+    const transition = Animated.timing(tabOpacity, {
+      toValue, duration, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web',
+    });
+    motion.current = transition;
+    transition.start(({ finished }) => {
+      if (motion.current !== transition) return;
+      motion.current = null;
+      if (finished) done();
+    });
+  }
+
+  function selectTab(next: PatientTab) {
+    if (lock.current) return;
+    if (reduceMotion) {
+      openTab.current(next);
+      return;
+    }
+    pendingTab.current = next;
+    if (phase.current === 'out') return;
+    motion.current?.stop();
+    phase.current = 'out';
+    setLeavingTab(true);
+    animateTab(0, 90, () => {
+      const target = pendingTab.current;
+      pendingTab.current = null;
+      setLeavingTab(false);
+      if (!target || target === shown.current || lock.current) {
+        phase.current = 'in';
+        animateTab(1, 200, () => { phase.current = 'idle'; });
+        return;
+      }
+      phase.current = 'layout';
+      openTab.current(target);
+    });
+  }
+
+  useLayoutEffect(() => {
+    if (phase.current !== 'layout') return;
+    phase.current = 'in';
+    animateTab(1, 200, () => { phase.current = 'idle'; });
+  }, [screen]);
+
+  useEffect(() => {
+    if (!reduceMotion) return;
+    const target = pendingTab.current;
+    pendingTab.current = null;
+    phase.current = 'idle';
+    motion.current?.stop();
+    motion.current = null;
+    tabOpacity.setValue(1);
+    setLeavingTab(false);
+    if (target && target !== shown.current && !lock.current) openTab.current(target);
+  }, [reduceMotion, tabOpacity]);
+  useEffect(() => () => {
+    pendingTab.current = null;
+    motion.current?.stop();
+  }, []);
 
   const refresh = useCallback(async (message: Notice | null = null) => {
     if (lock.current) return;
@@ -328,6 +397,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
 
   return (
     <>
+      <Animated.View testID="patient-tab-content" pointerEvents={leavingTab ? "none" : "auto"} style={[s.page, { opacity: tabOpacity }]}>
       <ScrollView ref={scroll} style={s.page} contentContainerStyle={[s.content, width < 370 && s.narrow]}
         refreshControl={<RefreshControl refreshing={refreshing && !!data} tintColor={p.patient}
           enabled={!sending} onRefresh={() => void refresh()} />}>
@@ -656,7 +726,8 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
           </>
         )}
       </ScrollView>
-      <PatientNav active={screen === 'review' ? 'schedule' : screen} onSelect={open} disabled={busy || review} />
+      </Animated.View>
+      <PatientNav active={screen === 'review' ? 'schedule' : screen} onSelect={selectTab} disabled={busy || review} />
     </>
   );
 }
