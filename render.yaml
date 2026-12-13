@@ -11,5 +11,7 @@ services:
         value: 2,19
       - key: MYDOC_ALLOW_PUBLIC_TEST_CATALOG
         value: "1"
+      - key: OMN10PUS_SYNC_STATE_PATH
+        value: /tmp/omn10pus-sync-state.json
       - key: MYDOC_SUBSCRIBER_TOKEN
         sync: false

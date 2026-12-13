@@ -7,7 +7,8 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=18874 \
     MYDOC_ALLOWED_BRANCH_IDS=2,19 \
-    MYDOC_ALLOW_PUBLIC_TEST_CATALOG=1
+    MYDOC_ALLOW_PUBLIC_TEST_CATALOG=1 \
+    OMN10PUS_SYNC_STATE_PATH=/tmp/omn10pus-sync-state.json
 
 COPY package.json ./
 COPY backend/ ./backend/
