@@ -8,6 +8,7 @@ import { login, type Api, type Role } from './api';
 import Patient from './ui/Patient';
 import Doctor from './ui/Doctor';
 import MyDocPilot, { pilotEnabled } from './ui/MyDocPilot';
+import ChampionshipSync, { championshipSyncEnabled } from './ui/ChampionshipSync';
 import { StudioBackdrop } from './ui/StudioBackdrop';
 import { palette, shape } from './ui/theme';
 import { Text, TextInput, TypographyProvider } from './ui/typography';
@@ -80,6 +81,7 @@ function RoleIcon({ patient }: { patient: boolean }) {
 
 function AppScreen() {
   const [pilot, setPilot] = useState(false);
+  const [syncScreen, setSyncScreen] = useState(false);
   const { width } = useWindowDimensions();
   const [session, setSession] = useState<Session | null>(null);
   const [editor, setEditor] = useState<'idle' | 'dirty' | 'saving'>('idle');
@@ -167,6 +169,8 @@ function AppScreen() {
       <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {pilotEnabled && pilot ? (
           <MyDocPilot onClose={() => setPilot(false)} />
+        ) : championshipSyncEnabled && syncScreen ? (
+          <ChampionshipSync onClose={() => setSyncScreen(false)} />
         ) : session ? (
           <View style={s.flex}>
             <DemoBadge shared={!!baseUrl} />
@@ -247,17 +251,32 @@ function AppScreen() {
                 );
               })}
               {pilotEnabled && (
-                <Pressable testID="open-mydoc-pilot" accessibilityRole="button"
-                  accessibilityLabel="Живой каталог MyDoc API"
-                  onPress={() => { reset(); setPilot(true); }}
-                  style={({ pressed }) => [s.pilotEntry, pressed && s.pressed]}>
-                  <View style={s.pilotDot} accessible={false} />
-                  <View style={s.flex}>
-                    <Text style={s.pilotTitle}>Живой каталог MyDoc API</Text>
-                    <Text style={s.pilotSub}>2 филиала, онлайн-услуги в ₸, обезличенные врачи и окна UTC+5</Text>
-                  </View>
-                  <Text style={s.pilotGo}>Открыть ›</Text>
-                </Pressable>
+                <>
+                  <Pressable testID="open-mydoc-pilot" accessibilityRole="button"
+                    accessibilityLabel="Живой каталог MyDoc API + AI-подбор"
+                    onPress={() => { reset(); setSyncScreen(false); setPilot(true); }}
+                    style={({ pressed }) => [s.pilotEntry, pressed && s.pressed]}>
+                    <View style={s.pilotDot} accessible={false} />
+                    <View style={s.flex}>
+                      <Text style={s.pilotTitle}>Живой каталог MyDoc API + AI-подбор</Text>
+                      <Text style={s.pilotSub}>2 филиала, AI-навигатор услуг в ₸, кассы, медкарта status=1 и окна UTC+5</Text>
+                    </View>
+                    <Text style={s.pilotGo}>Открыть ›</Text>
+                  </Pressable>
+                  {championshipSyncEnabled && (
+                    <Pressable testID="open-championship-sync" accessibilityRole="button"
+                      accessibilityLabel="Синхронизация Android и iPhone (Пациент / Врач)"
+                      onPress={() => { reset(); setPilot(false); setSyncScreen(true); }}
+                      style={({ pressed }) => [s.syncEntry, pressed && s.pressed]}>
+                      <View style={s.syncDot} accessible={false} />
+                      <View style={s.flex}>
+                        <Text style={s.syncTitle}>Синхронизация Android ↔ iPhone (Пациент / Врач)</Text>
+                        <Text style={s.syncSub}>Живой сервер Omn10pus: запись, шаблоны MyDoc, AI + МКБ-10 и RBAC 403</Text>
+                      </View>
+                      <Text style={s.syncGo}>Открыть ›</Text>
+                    </Pressable>
+                  )}
+                </>
               )}
               {!!error && !expanded && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
               <View style={[s.settings, expanded && s.settingsOpen]}>
@@ -325,6 +344,14 @@ const s = StyleSheet.create({
   pilotTitle: { color: '#063B2C', fontSize: 17, fontWeight: '700', letterSpacing: -0.25 },
   pilotSub: { color: '#1B5E49', fontSize: 13, lineHeight: 18, marginTop: 2 },
   pilotGo: { color: palette.success, fontSize: 14, fontWeight: '700' },
+  syncEntry: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 74,
+    marginBottom: 10, paddingVertical: 12, paddingHorizontal: 14,
+    backgroundColor: palette.doctorTint, borderRadius: shape.card,
+    borderColor: '#A8CCFA', borderWidth: 1 },
+  syncDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: palette.doctor },
+  syncTitle: { color: '#0A295C', fontSize: 16, fontWeight: '700', letterSpacing: -0.25 },
+  syncSub: { color: '#1E4680', fontSize: 13, lineHeight: 18, marginTop: 2 },
+  syncGo: { color: palette.doctor, fontSize: 14, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: palette.canvas },
   flex: { flex: 1, minWidth: 0 },
   scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 28 },
