@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { Text } from './typography';
 import { PressMotion } from './PressMotion';
+import { ReceiptSignal, StageSignal } from './VisitSignals';
 import { StudioHeader } from './StudioBackdrop';
 import { PatientNav, type PatientTab } from './PatientNav';
 import { useTheme, type Palette, shape } from './theme';
@@ -74,7 +75,7 @@ function CalendarMark() {
   );
 }
 
-function Path({ period, ready }: { period: Period; ready: boolean }) {
+function Path({ period, ready, pulse, delay }: { period: Period; ready: boolean; pulse?: boolean; delay?: number }) {
   const { t } = useLocale();
   const s = useStyles();
   const steps = [
@@ -89,10 +90,12 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
         <View key={step.label} style={s.step}>
           <View style={s.track} accessible={false}>
             {index < steps.length - 1 && <View style={s.connector} />}
-            <View style={[s.marker, index === 1 && s.clock, step.done && s.done]}>
-              {step.done && <Text style={s.check}>✓</Text>}
-              {index === 1 && <View style={s.pin} />}
-            </View>
+            {index === 1 && period === 'upcoming' ? <StageSignal pulse={pulse} delay={delay} /> :
+              <View style={[s.marker, index === 1 && s.clock, step.done && s.done]}>
+                {step.done && <Text style={s.check}>✓</Text>}
+                {index === 1 && <View style={s.pin} />}
+              </View>}
+
           </View>
           <Text style={[s.stage, index === 1 && s.timing, step.done && s.activeText]}>{t(step.label)}</Text>
         </View>
@@ -101,7 +104,7 @@ function Path({ period, ready }: { period: Period; ready: boolean }) {
   );
 }
 
-function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; period: Period }) {
+function VisitCard({ item, site, period, pulse, delay }: { item: Appointment; site: Clinic; period: Period; pulse?: boolean; delay?: number }) {
   const { t, visitTime, noteText } = useLocale();
   const s = useStyles();
   const note = publishedNote(item);
@@ -122,7 +125,7 @@ function VisitCard({ item, site, period }: { item: Appointment; site: Clinic; pe
         <Text style={s.body}>{t(item.doctorName)}</Text>
         <Text style={s.caption}><Text style={s.branch}>{t(site.name)}</Text> · {t(site.address)}</Text>
       </View>
-      <Path period={period} ready={!!note} />
+      <Path period={period} ready={!!note} pulse={pulse} delay={delay} />
       {note ? (
         <View style={s.published}>
           <Pressable testID={'patient-toggle-note-' + item.id} accessibilityRole="button"
@@ -173,6 +176,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
   const [refreshing, setRefreshing] = useState(true);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const playedSignals = useRef(new Set<string>()).current;
   const [stale, setStale] = useState(false);
   const [asOf, setAsOf] = useState(Date.now);
   const [unresolved, setUnresolved] = useState<Selection[]>([]);
@@ -414,9 +418,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
           <View accessibilityRole="alert" accessibilityLiveRegion="polite"
             style={[s.message, notice.kind === 'error' && s.failure]}>
             {notice.kind === 'ok' && (
-              <View style={s.seal} accessible={false}>
-                <View style={s.tick} />
-              </View>
+              <ReceiptSignal key={notice.text} id={notice.text} played={playedSignals} />
             )}
             <Text style={notice.kind === 'ok' ? s.receipt : s.error}>{errorText(notice.text)}</Text>
           </View>
@@ -694,7 +696,8 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
                   </Pressable>
                 </View>
               )}
-              {upcoming.map(v => <VisitCard key={v.id} item={v} site={site} period="upcoming" />)}
+              {upcoming.map((v, i) => <VisitCard key={v.id} item={v} site={site} period="upcoming"
+                pulse={i === 0} delay={notice?.kind === 'ok' ? 1100 : 210} />)}
             </View>
             {!!undated.length && (
               <View style={s.section} testID="patient-undated">
@@ -839,10 +842,6 @@ const makeStyles = (p: Palette, dark: boolean) => StyleSheet.create({
   back: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   message: { padding: 14, borderRadius: shape.button, backgroundColor: p.successTint,
     flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  seal: { backgroundColor: p.filledSuccess, marginTop: 1, width: 22, height: 22, borderRadius: 11,
-    alignItems: 'center', justifyContent: 'center' },
-  tick: { width: 10, height: 6, marginTop: -2, borderLeftWidth: 2, borderBottomWidth: 2,
-    borderColor: p.onFill, transform: [{ rotate: '-45deg' }] },
   receipt: { flex: 1, color: p.success, fontWeight: '600', fontSize: 15, lineHeight: 22 },
   warning: { backgroundColor: p.warningTint },
   warningText: { flex: 1, color: p.warning, fontSize: 15, lineHeight: 22, fontWeight: '600' },
