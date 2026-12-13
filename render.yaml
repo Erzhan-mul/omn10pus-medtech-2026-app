@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: omn10pus-mydoc-live-gateway
+    runtime: docker
+    numInstances: 1
+    healthCheckPath: /health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: MYDOC_ALLOWED_BRANCH_IDS
+        value: 2,19
+      - key: MYDOC_ALLOW_PUBLIC_TEST_CATALOG
+        value: "1"
+      - key: MYDOC_SUBSCRIBER_TOKEN
+        sync: false
