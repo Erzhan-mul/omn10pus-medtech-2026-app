@@ -201,7 +201,13 @@ export default function Doctor({ api, onEditorState }: DoctorProps) {
       ListHeaderComponent={
         <View style={s.section}>
           <StudioHeader role="doctor" title="Приёмы">
-            <Action title="Обновить" secondary disabled={loading} onPress={refresh} testID="doctor-refresh" />
+            <Pressable testID="doctor-refresh" accessibilityRole="button" accessibilityLabel="Обновить приёмы"
+              accessibilityState={{ disabled: loading, busy: loading }} disabled={loading} onPress={refresh}
+              style={({ pressed }) => [s.refreshIcon, pressed && s.pressed]}>
+              {loading ? <ActivityIndicator size="small" color={p.doctor} /> : (
+                <View accessible={false} style={s.refreshCircle}><View style={s.refreshArrow} /></View>
+              )}
+            </Pressable>
           </StudioHeader>
           {failed ? <Text accessibilityRole="alert" style={s.error}>{failed} Обновите расписание.</Text> : null}
           {!!catalog.clinics.length && <>
@@ -466,6 +472,12 @@ const s = StyleSheet.create({
   page: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 32 },
   compact: { paddingHorizontal: 14 },
   section: { gap: 14, marginBottom: 12 },
+  refreshIcon: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: p.surface, borderRadius: shape.button, borderColor: p.line, borderWidth: 1 },
+  refreshCircle: { width: 18, height: 18, borderRadius: 9, borderColor: p.doctor, borderWidth: 2,
+    borderRightColor: 'transparent', transform: [{ rotate: '20deg' }] },
+  refreshArrow: { position: 'absolute', right: -2, top: -3, width: 7, height: 7,
+    borderRightWidth: 2, borderBottomWidth: 2, borderColor: p.doctor },
   calendar: {
     backgroundColor: p.surface, borderRadius: shape.card, borderWidth: 1, borderColor: p.line,
     paddingHorizontal: 16, paddingBottom: 16, paddingTop: 12, gap: 12, overflow: 'hidden',

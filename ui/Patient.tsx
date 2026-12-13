@@ -151,7 +151,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
   const [rows, setRows] = useState<Appointment[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const visits = visitsWithReceipts(rows, receipts);
-  const [screen, setScreen] = useState<Screen>('schedule');
+  const [screen, setScreen] = useState<Screen>('home');
   const [siteId, setSite] = useState('');
   const [serviceId, setService] = useState('');
   const [slotId, setSlot] = useState('');
@@ -319,7 +319,7 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
       <ScrollView ref={scroll} style={s.page} contentContainerStyle={[s.content, width < 370 && s.narrow]}
         refreshControl={<RefreshControl refreshing={refreshing && !!data} tintColor={p.patient}
           enabled={!sending} onRefresh={() => void refresh()} />}>
-        <StudioHeader role="patient" title={titles[screen]}>
+        <StudioHeader role="patient" title={titles[screen]} scene={screen}>
           <Pressable accessibilityRole="button" accessibilityLabel="Обновить данные"
             accessibilityState={{ disabled: busy, busy: refreshing }} disabled={busy}
             testID="patient-refresh" onPress={() => void refresh()} style={({pressed}) => [s.refreshIcon, pressed && s.pressed]}>
