@@ -4,7 +4,7 @@ import {
   StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import { Text } from './typography';
-import { StudioBackdrop, StudioHeader } from './StudioBackdrop';
+import { StudioHeader } from './StudioBackdrop';
 import { PatientNav } from './PatientNav';
 import { palette as p, shape } from './theme';
 import { demoBookingReceipt, visitReference, type Api, type Appointment, type Catalog, type Clinic, type Slot } from '../api';
@@ -370,7 +370,11 @@ export default function Patient({ api, name = 'Пациент', onBookingState }
           <View style={s.home} testID="patient-home">
             <View style={s.ticket}>
               <View style={s.ticketTop}>
-                <View style={s.ticketArtwork}><StudioBackdrop compact /></View>
+                <View pointerEvents="none" accessible={false} accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants" style={s.ticketArtwork}>
+                  <View style={s.ticketRing} /><View style={[s.ticketRing, s.ticketRingInner]} />
+                  <View style={s.ticketStar} />
+                </View>
                 <Text style={s.ticketLabel}>БЛИЖАЙШИЙ ПРИЁМ</Text>
                 {upcoming[0] ? (
                   <View style={s.ticketCopy}>
@@ -675,7 +679,11 @@ const s = StyleSheet.create({
   home: { gap: 12 },
   ticket: { overflow: 'hidden', borderRadius: 28, borderColor: '#DCE1EF', borderWidth: 1, backgroundColor: p.surface },
   ticketTop: { position: 'relative', overflow: 'hidden', minHeight: 148, padding: 18, gap: 8, backgroundColor: '#151F3C' },
-  ticketArtwork: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '42%', opacity: 0.43 },
+  ticketArtwork: { position: 'absolute', right: -55, top: -46, width: 218, height: 238 },
+  ticketRing: { position: 'absolute', top: 18, right: 12, width: 164, height: 203, borderRadius: 108,
+    borderWidth: 1, borderColor: 'rgba(214,225,255,0.14)', transform: [{ rotate: '29deg' }] },
+  ticketRingInner: { top: 32, right: 26, width: 136, height: 175, borderColor: 'rgba(246,195,224,0.15)' },
+  ticketStar: { position: 'absolute', right: 105, top: 67, borderRadius: 3, width: 6, height: 6, backgroundColor: '#EEBBD9' },
   ticketLabel: { color: '#F6C3E0', fontSize: 10, lineHeight: 16, fontWeight: '700', letterSpacing: 1.1 },
   ticketCopy: { width: '88%', gap: 5 },
   ticketTitle: { color: '#FFFFFF', fontSize: 25, lineHeight: 30, fontWeight: '700', letterSpacing: -0.65 },
