@@ -3,6 +3,7 @@ const ROOT = 'https://api.my-doc.kz';
 const ALLOWED = new Map([
   ['/api/branches', 'GET'], ['/api/bookingservices', 'GET'],
   ['/api/bookingstaff', 'GET'], ['/api/bookingavailability', 'GET'],
+  ['/api/patientseeing', 'GET'], ['/api/cashboxes', 'GET'],
   ['/api/appointments', 'POST'], ['/api/journal', 'GET'],
 ]);
 

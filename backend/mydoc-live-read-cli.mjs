@@ -37,6 +37,7 @@ export function buildServerFromEnv(argv = process.argv.slice(2), env = process.e
   const subscriberToken = env.MYDOC_SUBSCRIBER_TOKEN ?? '';
   const corsOrigin = env.MYDOC_CORS_ORIGIN?.trim() || '*';
   const webOrigin = env.MYDOC_PILOT_WEB_ORIGIN?.trim() || undefined;
+  const syncStatePath = env.OMN10PUS_SYNC_STATE_PATH?.trim() || null;
 
   let readback = null;
   if (env.MYDOC_ENABLE_READBACK === '1') {
@@ -75,6 +76,7 @@ export function buildServerFromEnv(argv = process.argv.slice(2), env = process.e
     corsOrigin,
     readback,
     controlledWrite,
+    syncStatePath,
   });
 
   return {

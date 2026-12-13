@@ -8,12 +8,22 @@ import { createMyDocGateway, MyDocReadError, sharedMyDocPacer } from './mydoc-ga
 import { createServerMyDocTransport } from './mydoc-transport.mjs';
 import { createReadOnlyMyDocMobileProof } from './mydoc-mobile-readback.mjs';
 import { createAuthorizedTestMobilePilot } from './mydoc-mobile-runner.mjs';
+import { ClinicalServiceError, createClinicalService } from './mydoc-clinical.mjs';
+import { createSyncStore } from './sync-store.mjs';
+import {
+  explainProtocolForPatientAsync,
+  runSmartTriageAsync,
+  structureDoctorNoteAsync,
+} from './clinical-ai.mjs';
 
 const UTC5_MS = 5 * 3600_000;
 const MAX_CACHE_ENTRIES = 256;
+const MAX_CLINICAL_BYTES = 2 * 1024 * 1024;
+const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const POS_INT_RE = /^[1-9]\d{0,14}$/;
 const CSV_IDS_RE = /^[1-9]\d{0,14}(?:,[1-9]\d{0,14})*$/;
+const SYNC_PROTOCOL_PATH_RE = /^\/v1\/sync\/visits\/([^/]+)\/protocol$/;
 
 export function formatAlmatyClock(epochMs = Date.now()) {
   const shifted = new Date(epochMs + UTC5_MS);
@@ -84,6 +94,9 @@ function matchesBearer(headerValue, expectedDigest) {
 }
 
 function errorStatus(error) {
+  if (error instanceof ClinicalServiceError) {
+    return { status: error.status, code: error.code, message: error.message };
+  }
   if (!(error instanceof MyDocReadError)) {
     return { status: 502, code: 'upstream_unavailable', message: 'Живой стенд MyDoc временно недоступен.' };
   }
@@ -156,11 +169,13 @@ export function createMyDocLiveReadServer({
   fetchImpl = globalThis.fetch,
   pacer = sharedMyDocPacer,
   cacheTtlMs = 60_000,
+  clinicalCacheTtlMs = 120_000,
   timeoutMs = 8_000,
   clockNow = () => Date.now(),
   corsOrigin = '*',
   readback = null,
   controlledWrite = null,
+  syncStatePath = null,
 } = {}) {
   if (liveRead !== true) throw new Error('LIVE_READ_MODE_REQUIRED');
   if (publicTestCatalog !== true) throw new Error('PUBLIC_TEST_CATALOG_OPT_IN_REQUIRED');
@@ -191,6 +206,158 @@ export function createMyDocLiveReadServer({
     timeoutMs,
   });
   const cache = createTtlCache({ ttlMs: cacheTtlMs, now: clockNow });
+
+  async function fetchMyDocClinical(routePath, query = {}) {
+    const cleanPath = String(routePath ?? '').replace(/^\/+/, '');
+    const url = new URL(cleanPath, 'https://api.my-doc.kz/api/');
+    if (query && typeof query === 'object') {
+      for (const [key, value] of Object.entries(query)) {
+        if (value !== undefined && value !== null) {
+          url.searchParams.set(key, String(value));
+        }
+      }
+    }
+    return pacer.run(async () => {
+      const controller = new AbortController();
+      let timer;
+      try {
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new MyDocReadError('timeout'));
+            controller.abort();
+          }, timeoutMs);
+        });
+        const request = async () => {
+          const response = await transport(url.href, {
+            method: 'GET',
+            signal: controller.signal,
+          });
+          if (response.status !== 200 || response.redirected === true) {
+            throw new MyDocReadError('rejected');
+          }
+          const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+          if (mime !== 'application/json' || !response.body) {
+            throw new MyDocReadError('invalid');
+          }
+          const chunks = [];
+          let bytes = 0;
+          for await (const chunk of response.body) {
+            bytes += chunk.byteLength;
+            if (bytes > MAX_CLINICAL_BYTES) throw new MyDocReadError('invalid');
+            chunks.push(chunk);
+          }
+          try {
+            return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          } catch {
+            throw new MyDocReadError('invalid');
+          }
+        };
+        return await Promise.race([request(), timeout]);
+      } catch (error) {
+        if (error instanceof MyDocReadError) throw new MyDocReadError(error.code);
+        throw new MyDocReadError('unavailable');
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+      }
+    });
+  }
+
+  const clinicalService = createClinicalService({
+    fetchMyDoc: fetchMyDocClinical,
+    allowedBranchIds: branchesAllowlist,
+    cacheTtlMs: clinicalCacheTtlMs,
+    now: clockNow,
+  });
+
+  const syncStore = createSyncStore({
+    statePath: syncStatePath,
+    allowedBranchIds: [...branchesAllowlist],
+    now: clockNow,
+  });
+
+  async function readCachedBranchServices(branchId) {
+    return cache.read(`services:${branchId}`, async () => {
+      const result = await gateway.services({ branchId });
+      return {
+        categories: result.categories.map(cat => ({
+          id: cat.id,
+          branch_id: cat.branch_id,
+          name: scrubPublicLabel(cat.name, 'Категория'),
+        })),
+        services: result.services.map(svc => ({
+          id: svc.id,
+          cat_id: svc.cat_id,
+          branch_id: svc.branch_id,
+          name: scrubPublicLabel(svc.name, `Услуга #${svc.id}`),
+          cost: svc.cost,
+          minCost: svc.minCost,
+          maxCost: svc.maxCost,
+          duration: svc.duration,
+          durationMinutes: Math.max(1, Math.round(svc.duration / 60)),
+          slots_count: svc.slots_count,
+          max_window: svc.max_window,
+          first_date: svc.first_date,
+        })),
+      };
+    });
+  }
+
+  async function loadAllLiveServicesForTriage() {
+    const allServices = [];
+    for (let idx = 0; idx < branchesAllowlist.length; idx++) {
+      const branchId = branchesAllowlist[idx];
+      const branchName = branchId === 2
+        ? 'Первый филиал (MD)'
+        : branchId === 19
+          ? 'Второй Филиал (MD-2)'
+          : branchAlias(idx);
+      const { value } = await readCachedBranchServices(branchId);
+      for (const svc of value.services) {
+        allServices.push({
+          id: svc.id,
+          branchId,
+          branchName,
+          name: svc.name,
+          cost: svc.cost,
+          durationMin: svc.durationMinutes,
+        });
+      }
+    }
+    return allServices;
+  }
+
+  async function readJsonBody(req) {
+    const headers = req.headersDistinct ?? {};
+    if (headers['content-encoding']) {
+      req.resume();
+      return { error: { status: 400, code: 'unsupported_encoding', message: 'Сжатие тела запроса не поддерживается.' } };
+    }
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      for await (const chunk of req) {
+        totalBytes += chunk.byteLength;
+        if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+          req.resume();
+          return { error: { status: 413, code: 'payload_too_large', message: 'Превышен максимальный размер тела запроса.' } };
+        }
+        chunks.push(chunk);
+      }
+    } catch {
+      return { error: { status: 400, code: 'invalid_body', message: 'Не удалось прочитать тело запроса.' } };
+    }
+    if (totalBytes === 0) return { body: {} };
+    try {
+      const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { error: { status: 400, code: 'invalid_json', message: 'Ожидается JSON-объект в теле запроса.' } };
+      }
+      return { body: parsed };
+    } catch {
+      return { error: { status: 400, code: 'invalid_json', message: 'Некорректный JSON в теле запроса.' } };
+    }
+  }
 
   const readbackServer = readbackEnabled
     ? createReadOnlyMyDocMobileProof({
@@ -334,21 +501,203 @@ export function createMyDocLiveReadServer({
       '/v1/live/services',
       '/v1/live/staff',
       '/v1/live/availability',
+      '/v1/live/protocols',
+      '/v1/live/templates',
+      '/v1/live/cashboxes',
+      '/v1/live/doctor-scope',
     ]);
+    const syncProtocolMatch = SYNC_PROTOCOL_PATH_RE.exec(pathname);
+    const isSyncRoute =
+      pathname === '/v1/sync/state' ||
+      pathname === '/v1/sync/visits' ||
+      pathname === '/v1/sync/audit-access' ||
+      Boolean(syncProtocolMatch);
+    const isAiRoute =
+      pathname === '/v1/ai/triage' ||
+      pathname === '/v1/ai/explain-protocol' ||
+      pathname === '/v1/ai/structure-note';
 
     if (req.method === 'OPTIONS') {
       req.resume();
-      if (!knownGetRoutes.has(pathname)) {
+      if (!knownGetRoutes.has(pathname) && !isSyncRoute && !isAiRoute) {
         return sendJson(req, res, 404, { error: 'not_found', message: 'Маршрут не найден.' });
       }
       applyBaseHeaders(req, res);
       res.writeHead(204, {
-        'Access-Control-Allow-Methods': 'GET, OPTIONS',
-        'Access-Control-Allow-Headers': 'Accept, Content-Type',
+        'Access-Control-Allow-Methods': isSyncRoute || isAiRoute ? 'GET, POST, PUT, OPTIONS' : 'GET, OPTIONS',
+        'Access-Control-Allow-Headers': 'Accept, Content-Type, Authorization, X-Omn10pus-Role',
         'Access-Control-Max-Age': '600',
       });
       res.end();
       return;
+    }
+
+    if (isSyncRoute) {
+      const headerRole = typeof req.headers['x-omn10pus-role'] === 'string'
+        ? req.headers['x-omn10pus-role'].trim()
+        : '';
+
+      if (pathname === '/v1/sync/state' || pathname === '/v1/sync/audit-access') {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          req.resume();
+          return sendJson(
+            req,
+            res,
+            405,
+            { ok: false, error: 'method_not_allowed', message: 'Разрешён только метод GET.' },
+            { Allow: 'GET, OPTIONS' },
+          );
+        }
+        req.resume();
+        const rawBranch = searchParams.get('branch_id') ?? searchParams.get('branchId');
+        const role = pathname === '/v1/sync/audit-access'
+          ? (searchParams.get('role')?.trim() || headerRole)
+          : (headerRole || searchParams.get('role')?.trim() || '');
+        const out = pathname === '/v1/sync/audit-access'
+          ? syncStore.auditAccess({ role, branchId: rawBranch })
+          : syncStore.getState({ role, branchId: rawBranch });
+        return sendJson(req, res, out.status, out.body);
+      }
+
+      if (pathname === '/v1/sync/visits') {
+        if (req.method !== 'POST') {
+          req.resume();
+          return sendJson(
+            req,
+            res,
+            405,
+            { ok: false, error: 'method_not_allowed', message: 'Для создания визита требуется метод POST.' },
+            { Allow: 'POST, OPTIONS' },
+          );
+        }
+        const parsedBody = await readJsonBody(req);
+        if (parsedBody.error) {
+          return sendJson(req, res, parsedBody.error.status, {
+            ok: false,
+            error: parsedBody.error.code,
+            message: parsedBody.error.message,
+          });
+        }
+        const body = parsedBody.body;
+        const role = headerRole || (typeof body.role === 'string' ? body.role.trim() : '');
+        const out = syncStore.createVisit({
+          role,
+          branchId: body.branchId ?? body.branch_id,
+          serviceName: body.serviceName,
+          priceKzt: body.priceKzt,
+          durationMin: body.durationMin,
+          specialistLabel: body.specialistLabel,
+          date: body.date,
+          timeFrom: body.timeFrom,
+          timeTo: body.timeTo,
+        });
+        return sendJson(req, res, out.status, out.body);
+      }
+
+      if (syncProtocolMatch) {
+        if (req.method !== 'PUT') {
+          req.resume();
+          return sendJson(
+            req,
+            res,
+            405,
+            { ok: false, error: 'method_not_allowed', message: 'Для сохранения протокола требуется метод PUT.' },
+            { Allow: 'PUT, OPTIONS' },
+          );
+        }
+        let visitId;
+        try {
+          visitId = decodeURIComponent(syncProtocolMatch[1]);
+        } catch {
+          req.resume();
+          return sendJson(req, res, 400, { ok: false, error: 'INVALID_VISIT_ID', message: 'Некорректный идентификатор визита.' });
+        }
+        const parsedBody = await readJsonBody(req);
+        if (parsedBody.error) {
+          return sendJson(req, res, parsedBody.error.status, {
+            ok: false,
+            error: parsedBody.error.code,
+            message: parsedBody.error.message,
+          });
+        }
+        const body = parsedBody.body;
+        const role = headerRole || (typeof body.role === 'string' ? body.role.trim() : '');
+        const out = syncStore.saveProtocol({
+          role,
+          visitId,
+          templateId: body.templateId,
+          templateTitle: body.templateTitle,
+          summary: body.summary,
+          nextStep: body.nextStep,
+          icd10: body.icd10,
+          sections: body.sections,
+          publish: body.publish,
+          confirmPublish: body.confirmPublish,
+        });
+        return sendJson(req, res, out.status, out.body);
+      }
+    }
+
+    if (isAiRoute) {
+      if (req.method !== 'POST') {
+        req.resume();
+        return sendJson(
+          req,
+          res,
+          405,
+          { ok: false, error: 'method_not_allowed', message: 'Для AI-маршрута требуется метод POST.' },
+          { Allow: 'POST, OPTIONS' },
+        );
+      }
+      const parsedBody = await readJsonBody(req);
+      if (parsedBody.error) {
+        return sendJson(req, res, parsedBody.error.status, {
+          ok: false,
+          error: parsedBody.error.code,
+          message: parsedBody.error.message,
+        });
+      }
+      const body = parsedBody.body;
+      try {
+        if (pathname === '/v1/ai/triage') {
+          let liveServices;
+          try {
+            liveServices = await loadAllLiveServicesForTriage();
+          } catch (error) {
+            if (Array.isArray(body.services) && body.services.length > 0) {
+              liveServices = body.services;
+            } else {
+              throw error;
+            }
+          }
+          const result = await runSmartTriageAsync({
+            query: typeof body.query === 'string' ? body.query : '',
+            services: liveServices,
+          });
+          return sendJson(req, res, 200, result);
+        }
+
+        if (pathname === '/v1/ai/explain-protocol') {
+          const result = await explainProtocolForPatientAsync({
+            title: body.title,
+            summary: body.summary,
+            nextStep: body.nextStep,
+            sections: body.sections,
+          });
+          return sendJson(req, res, 200, result);
+        }
+
+        if (pathname === '/v1/ai/structure-note') {
+          const result = await structureDoctorNoteAsync({
+            rawNote: body.rawNote ?? body.note ?? '',
+            templateTitle: body.templateTitle,
+          });
+          return sendJson(req, res, 200, result);
+        }
+      } catch (error) {
+        const mapped = errorStatus(error);
+        return sendJson(req, res, mapped.status, { ok: false, error: mapped.code, message: mapped.message });
+      }
     }
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -393,6 +742,11 @@ export function createMyDocLiveReadServer({
           allowedBranchIds: [...branchesAllowlist],
           cacheTtlSeconds: Math.round(cacheTtlMs / 1000),
           minRequestIntervalMs: 2000,
+          features: {
+            clinicalRead: true,
+            crossDeviceSync: true,
+            clinicalAi: true,
+          },
         });
       }
 
@@ -427,30 +781,7 @@ export function createMyDocLiveReadServer({
           return sendJson(req, res, branchCheck.error, { error: branchCheck.code, message: branchCheck.message });
         }
         const { branchId } = branchCheck;
-        const { value, cached, updatedAtUtc5 } = await cache.read(`services:${branchId}`, async () => {
-          const result = await gateway.services({ branchId });
-          return {
-            categories: result.categories.map(cat => ({
-              id: cat.id,
-              branch_id: cat.branch_id,
-              name: scrubPublicLabel(cat.name, 'Категория'),
-            })),
-            services: result.services.map(svc => ({
-              id: svc.id,
-              cat_id: svc.cat_id,
-              branch_id: svc.branch_id,
-              name: scrubPublicLabel(svc.name, `Услуга #${svc.id}`),
-              cost: svc.cost,
-              minCost: svc.minCost,
-              maxCost: svc.maxCost,
-              duration: svc.duration,
-              durationMinutes: Math.max(1, Math.round(svc.duration / 60)),
-              slots_count: svc.slots_count,
-              max_window: svc.max_window,
-              first_date: svc.first_date,
-            })),
-          };
-        });
+        const { value, cached, updatedAtUtc5 } = await readCachedBranchServices(branchId);
         return sendJson(req, res, 200, {
           source: 'mydoc-live-api',
           branchId,
@@ -558,6 +889,42 @@ export function createMyDocLiveReadServer({
           fittingSlots,
           availableDates: value.available_dates,
         });
+      }
+
+      if (pathname === '/v1/live/protocols') {
+        if ([...searchParams.keys()].length > 0) {
+          return sendJson(req, res, 400, { error: 'invalid_request', message: 'Лишние параметры запроса.' });
+        }
+        const payload = await clinicalService.getProtocols();
+        return sendJson(req, res, 200, payload);
+      }
+
+      if (pathname === '/v1/live/templates') {
+        if ([...searchParams.keys()].length > 0) {
+          return sendJson(req, res, 400, { error: 'invalid_request', message: 'Лишние параметры запроса.' });
+        }
+        const payload = await clinicalService.getTemplates();
+        return sendJson(req, res, 200, payload);
+      }
+
+      if (pathname === '/v1/live/cashboxes') {
+        if (!onlyParams(searchParams, ['branch_id'])) {
+          return sendJson(req, res, 400, { error: 'invalid_request', message: 'Разрешён только параметр branch_id.' });
+        }
+        const branchCheck = checkBranchParam(searchParams);
+        if (branchCheck.error) {
+          return sendJson(req, res, branchCheck.error, { error: branchCheck.code, message: branchCheck.message });
+        }
+        const payload = await clinicalService.getCashboxes(branchCheck.branchId);
+        return sendJson(req, res, 200, payload);
+      }
+
+      if (pathname === '/v1/live/doctor-scope') {
+        if ([...searchParams.keys()].length > 0) {
+          return sendJson(req, res, 400, { error: 'invalid_request', message: 'Лишние параметры запроса.' });
+        }
+        const payload = await clinicalService.getDoctorScope();
+        return sendJson(req, res, 200, payload);
       }
     } catch (error) {
       const mapped = errorStatus(error);
