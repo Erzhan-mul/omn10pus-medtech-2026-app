@@ -1,0 +1,299 @@
+# QA only: never deploy, sign for production, update Releases, or modify main.
+# A single approved push to this isolated branch is sufficient. No PR input is run.
+name: Android candidate 4c6e187ef207 (arm64)
+on:
+  push:
+    branches: ['verify/android-4c6e187']
+    paths: ['.github/workflows/android-4c6e187.yml']
+permissions:
+  contents: read
+concurrency:
+  group: verify-android-4c6e187
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.repository == 'Erzhan-mul/omn10pus-medtech-2026-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      SOURCE_SHA: '4c6e187ef207cdfdad06f9e1812c2a56eb642b49'
+      SOURCE_TREE: '59660159637449a15d7afdbe2c4c53c7dc0ce888'
+      EXPO_NO_DOTENV: '1'
+      EXPO_PUBLIC_MYDOC_PILOT_ORIGIN: 'https://advanced-zus-fraction-kennedy.trycloudflare.com'
+      EXPO_PUBLIC_DEMO_URL: ''
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the workflow and its pinned source parent
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check app tree and dependency lock
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $SOURCE_SHA"
+          control=.github/workflows/android-4c6e187.yml
+          test "$(git diff --name-only "$SOURCE_SHA" "$GITHUB_SHA")" = "$control"
+          sha256sum "$control" | cut -d' ' -f1 > "$RUNNER_TEMP/workflow.sha256"
+          git switch --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          echo '276a4d9a5cded8f5fcad59de9c3fe5bf3ac1771385bacec748570a303c0dcf6f  package-lock.json' | sha256sum -c -
+          cat > "$RUNNER_TEMP/candidate.json" <<'IDENTITY'
+          {
+            "lock": "276a4d9a5cded8f5fcad59de9c3fe5bf3ac1771385bacec748570a303c0dcf6f",
+            "mobile": "ecdbf0030d6adbb3fef97e261f0dde21eace73aa1ac788a438ad3a91a57855ab",
+            "mode": "synthetic-default",
+            "schema": 1,
+            "source": "4c6e187ef207cdfdad06f9e1812c2a56eb642b49",
+            "tests": 132,
+            "tree": "59660159637449a15d7afdbe2c4c53c7dc0ce888"
+          }
+          IDENTITY
+          cat > "$RUNNER_TEMP/native.py" <<'VERIFIER'
+          """Shared Android QA checks. Included verbatim in the generated one-file CI job."""
+          from hashlib import sha256
+          from pathlib import Path
+          import json, os, re, shutil, subprocess, sys, zipfile
+
+          REPO = 'Erzhan-mul/omn10pus-medtech-2026-app'
+          CERT = 'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c'
+          KEYSTORE = '221e0a3106aa4c3ccc154e0a418b55020b3f9ea6e84f92e8749cd9e2f39f5e58'
+          OLD = '97dafd3e7664bdaab163cd3c60fe0342d96d9ca38f83010b6cd469d84fc96243'
+          WRAPPER = 'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13'
+          GRADLE = '2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb'
+          TEMPLATE = 'aa850cf5a21855637e8c5c4ca33d517c841b8f1664a5888e8dd0e1ec02369c32'
+          INTER = '5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57'
+          BASE = 'kz.omn10pus.mydoc'
+          ABI = 'arm64-v8a'
+          STAMP = 'assets/omn10pus-candidate.json'
+
+          def need(ok, reason):
+              if not ok:
+                  raise ValueError(reason)
+
+          def digest(p):
+              with Path(p).open('rb') as f:
+                  state = sha256()
+                  for block in iter(lambda: f.read(1024*1024), b''):
+                      state.update(block)
+                  return state.hexdigest()
+
+          def encoded(obj):
+              return (json.dumps(obj, sort_keys=True, ensure_ascii=False, indent=2)+'\n').encode()
+
+          def short(c):
+              return c['source'][:12]
+
+          def apkname(c):
+              return f'Omn10pus-{short(c)}-arm64-QA.apk'
+
+          def identity(c):
+              t = short(c)
+              return dict(package=f'{BASE}.qa.rc{t}', label=f'MyDoc QA · {t[:7]}',
+                          version=f'0.1.0-qa.{t}', versionCode=1, abi=ABI, signer=CERT)
+
+          def run(cmd):
+              result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+              need(result.returncode == 0, f'{Path(cmd[0]).name} failed ({result.returncode})')
+              return result.stdout
+
+          def validate(c):
+              need(set(c) == {'schema','source','tree','lock','tests','mode','mobile'}, 'unrecognized candidate fields')
+              need(c['schema'] == 1 and c['mode'] == 'synthetic-default', 'wrong mode/schema')
+              for key, n in [('source',40),('tree',40),('lock',64),('mobile',64)]:
+                  need(re.fullmatch('[a-f0-9]{'+str(n)+'}', c[key]), f'bad candidate.{key}')
+              need(type(c['tests']) is int and c['tests'] >= 62, 'test baseline regressed')
+
+          def check_tap(c,tap):
+              for name, expected in [('tests',c['tests']), ('pass',c['tests']), ('fail',0),
+                                     ('cancelled',0), ('skipped',0), ('todo',0)]:
+                  need(re.findall(r'^# '+name+r' (\d+)$',tap,re.M)==[str(expected)], 'TAP mismatch: '+name)
+
+          def mobile(root):
+              paths=['App.tsx','index.ts','api.ts','visit-status.ts','app.json','package.json','package-lock.json','tsconfig.json']
+              for sub in ('ui','assets','src'):
+                  need(not (root/sub).is_symlink(),'symlink runtime folder')
+                  for p in (root/sub).rglob('*'):
+                      need(not p.is_symlink(), 'symlink runtime path')
+                      if p.is_file():
+                          paths.append(p.relative_to(root).as_posix())
+              state=sha256()
+              for rel in sorted(paths, key=lambda x:x.encode()):
+                  need(not (root/rel).is_symlink(), 'symlink runtime file')
+                  state.update(f'{digest(root/rel)}  {rel}\n'.encode())
+              return state.hexdigest()
+
+          def patch_once(file, target, replacement):
+              text=file.read_text()
+              need(text.count(target)==1, 'unexpected Expo template: '+file.name)
+              file.write_text(text.replace(target,replacement))
+
+          def prepare(c, root):
+              """Only touch generated native files, never tracked app logic or the old package."""
+              validate(c)
+              app=root/'android/app'
+              wrapper=root/'android/gradle/wrapper'
+              need(digest(root/'package-lock.json')==c['lock'], 'lock mismatch')
+              need(mobile(root)==c['mobile'], 'runtime fingerprint mismatch')
+              need(digest(root/'node_modules/expo/template.tgz')==TEMPLATE, 'Expo template changed')
+              need(digest(app/'debug.keystore')==KEYSTORE, 'unexpected QA keystore')
+              need(digest(wrapper/'gradle-wrapper.jar')==WRAPPER, 'unexpected Gradle wrapper')
+              props=wrapper/'gradle-wrapper.properties'
+              rules=props.read_text().splitlines()
+              need([line for line in rules if line.startswith('distributionUrl=')]==[
+                  r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.4.1-bin.zip'
+              ] and not any('distributionSha256Sum' in line for line in rules), 'unexpected Gradle distribution')
+              ident=identity(c)
+              patch_once(app/'build.gradle', "applicationId '"+BASE+"'", "applicationId '"+ident['package']+"'")
+              patch_once(app/'build.gradle', 'versionName "0.1.0"', 'versionName "'+ident['version']+'"')
+              patch_once(app/'src/main/res/values/strings.xml','>MyDoc · Omn10pus<','>'+ident['label']+'<')
+              path=app/'src/main'/STAMP
+              path.parent.mkdir(exist_ok=True)
+              with path.open('xb') as f:
+                  f.write(encoded(c))
+              license_path=root/'node_modules/@expo-google-fonts/inter/LICENSE_FONT'
+              need(digest(license_path)==INTER,'unexpected Inter font license')
+              shutil.copyfile(license_path, path.parent/'Inter-OFL.txt')
+              with props.open('a') as f:
+                  f.write('\ndistributionSha256Sum='+GRADLE+'\n')
+
+          def signature_and_manifest(apk, tools):
+              certs=run([tools/'apksigner', 'verify', '--verbose', '--print-certs', apk])
+              need('Number of signers: 1' in certs.splitlines() and
+                   re.search('^Verified using v2 scheme .*: true$',certs,re.M), 'single v2 signer required')
+              fingerprints=re.findall(r'^(?:V2 Signer:|Signer #1) certificate SHA-256 digest: ([a-f0-9]{64})$',certs,re.M)
+              need(fingerprints==[CERT], 'wrong QA certificate')
+              return run([tools/'aapt2', 'dump', 'badging', apk]), certs
+
+          def manifest_check(c, manifest):
+              ident=identity(c)
+              expected="package: name='{package}' versionCode='{versionCode}' versionName='{version}'".format(**ident)
+              need(manifest.startswith(expected), 'different package/version')
+              need(("application-label:'"+ident['label']+"'") in manifest.splitlines(), 'different launcher label')
+              need(re.search(r"^(?:minSdkVersion|sdkVersion):'24'$",manifest,re.M) and
+                   "targetSdkVersion:'36'" in manifest.splitlines(), 'wrong Android SDK')
+              need(not re.search(r'^application-debuggable',manifest,re.M), 'debuggable binary')
+              allowed={'android.permission.INTERNET','android.permission.VIBRATE',
+                       ident['package']+'.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
+              permissions=set(re.findall(r"^uses-permission[^:]*: name='([^']+)'", manifest, re.M))
+              need(permissions <= allowed and 'android.permission.INTERNET' in permissions, 'unexpected permissions')
+
+          def inspect(c, apk, tools):
+              validate(c)
+              h=digest(apk)
+              need(h!=OLD, 'older 71559bd APK is not this release')
+              manifest, certs=signature_and_manifest(apk, tools)
+              manifest_check(c, manifest)
+              with zipfile.ZipFile(apk) as z:
+                  names=z.namelist()
+                  need(len(set(names))==len(names) and z.testzip() is None, 'bad or ambiguous archive')
+                  need({n.split('/')[1] for n in names if n.startswith('lib/') and n.endswith('.so')}=={ABI},
+                       'ARM64-only APK required')
+                  need('assets/index.android.bundle' in names and z.getinfo('assets/index.android.bundle').file_size>0,
+                       'missing embedded JS bundle')
+                  bundle=z.read('assets/index.android.bundle')
+                  pilot_origin=os.environ.get('EXPO_PUBLIC_MYDOC_PILOT_ORIGIN', '').strip()
+                  need(bool(pilot_origin) and pilot_origin!='__PILOT_ORIGIN__', 'missing EXPO_PUBLIC_MYDOC_PILOT_ORIGIN')
+                  need(pilot_origin.encode('utf-8') in bundle, 'missing embedded EXPO_PUBLIC_MYDOC_PILOT_ORIGIN in Android bundle')
+                  need(not re.search(rb'https?://([a-z0-9-]+\.)*my-?doc\.kz', bundle, re.I),
+                       'forbidden direct MyDoc URL in Android bundle')
+                  need(STAMP in names and z.read(STAMP)==encoded(c), 'missing or mismatched signed candidate stamp')
+                  need('assets/Inter-OFL.txt' in names and sha256(z.read('assets/Inter-OFL.txt')).hexdigest()==INTER,
+                       'font notice missing or changed')
+              return dict(**identity(c), file=apkname(c), sha256=h, bytes=apk.stat().st_size), certs
+
+          def deliver(c, root, tools):
+              apk=root/'android/app/build/outputs/apk/release/app-release.apk'
+              result, certs=inspect(c,apk,tools)
+              target=root/'delivery'
+              target.mkdir()
+              run_id=os.environ['GITHUB_RUN_ID']
+              attempt=os.environ['GITHUB_RUN_ATTEMPT']
+              workflow=os.environ['GITHUB_SHA']
+              need(os.environ['GITHUB_REPOSITORY']==REPO, 'wrong repo')
+              control=(Path(os.environ['RUNNER_TEMP'])/'workflow.sha256').read_text().strip()
+              provenance=dict(workflowSha256=control, candidate=c, apk=result, workflow=workflow, runId=run_id, attempt=attempt,
+                              run=f'https://github.com/{REPO}/actions/runs/{run_id}')
+              shutil.copyfile(apk,target/apkname(c))
+              need(digest(target/apkname(c))==result['sha256'],'bad copy')
+              (target/'android-proof.json').write_bytes(encoded(provenance))
+              (target/'signature.txt').write_text(certs)
+              (target/'SHA256SUMS').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in sorted(target.iterdir())))
+
+          if __name__=='__main__':
+              action=sys.argv[1]
+              candidate=json.loads(Path(sys.argv[2]).read_bytes())
+              validate(candidate)
+              root=Path.cwd()
+              if action=='prepare':
+                  check_tap(candidate, Path(sys.argv[3]).read_text())
+                  prepare(candidate, root)
+              elif action=='deliver':
+                  deliver(candidate, root, Path(sys.argv[3]))
+              else:
+                  raise SystemExit('invalid build action')
+          VERIFIER
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.24.0'
+      - name: Install the lockfile and reject skipped, missing, or failing tests
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v24.24.0
+          test "$(npm --version)" = 11.21.3
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          node --test --test-reporter=tap backend/*.test.mjs | tee "$RUNNER_TEMP/tests.tap"
+          echo 'aa850cf5a21855637e8c5c4ca33d517c841b8f1664a5888e8dd0e1ec02369c32  node_modules/expo/template.tgz' | sha256sum -c -
+      - name: Generate native project and verify the Gradle wrapper
+        run: |
+          set -euo pipefail
+          npx --no-install expo prebuild --platform android --no-install
+          git diff --exit-code HEAD --
+          python3 "$RUNNER_TEMP/native.py" prepare "$RUNNER_TEMP/candidate.json" "$RUNNER_TEMP/tests.tap"
+      - name: Install pinned Temurin 17.0.21.1+2 and NDK
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+            'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz' \
+            --output temurin.tar.gz
+          echo '0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4  temurin.tar.gz' | sha256sum -c -
+          export JAVA_HOME="$RUNNER_TEMP/temurin17"
+          mkdir -p "$JAVA_HOME"
+          tar -xzf temurin.tar.gz --strip-components=1 -C "$JAVA_HOME"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if ! test -x "$sdk/build-tools/37.0.0/apksigner" || ! test -d "$sdk/ndk/27.1.12297006"; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0' 'ndk;27.1.12297006'
+          fi
+      - name: Assemble isolated ARM64 QA package with embedded demo and Expo QA key
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
+      - name: Verify signature, signer, manifest, architecture and embedded bundle
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD --
+          tools="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/37.0.0"
+          python3 "$RUNNER_TEMP/native.py" deliver "$RUNNER_TEMP/candidate.json" "$tools"
+          (cd delivery; sha256sum -c SHA256SUMS)
+      - name: Keep a review artifact only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: omn10pus-android-4c6e187ef207-arm64-qa-${{ github.run_attempt }}
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
