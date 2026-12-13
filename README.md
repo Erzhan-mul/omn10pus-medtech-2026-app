@@ -108,6 +108,8 @@ flowchart LR
 
 ## Техническое качество и проверка
 
+**Ручная проверка Android:** [Александр (@font-weight)](https://github.com/font-weight) проверил демо `6aee3bb` на физическом Android и [зафиксировал результат в Issue №1](https://github.com/Erzhan-mul/omn10pus-medtech-2026-app/issues/1#issuecomment-7670674171). Этот прогон не относится к сборке `4c6e187`.
+
 ```bash
 # 1. Установка зависимостей и полная проверка (Node 22.13+ / 24 LTS)
 npm ci --no-audit --no-fund
